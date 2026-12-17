@@ -1,0 +1,41 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: ledgercore-mysql
+    restart: unless-stopped
+    command:
+      - --default-time-zone=+00:00
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --sql-mode=STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION
+    environment:
+      TZ: UTC
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-ledgercore_root_dev}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-ledgercore}
+      MYSQL_USER: ${MYSQL_USER:-ledgercore_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-ledgercore_dev_pass}
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - ledgercore_mysql_data:/var/lib/mysql
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - ledgercore-net
+
+volumes:
+  ledgercore_mysql_data:
+    name: ledgercore_mysql_data
+
+networks:
+  ledgercore-net:
+    name: ledgercore-net
+    driver: bridge

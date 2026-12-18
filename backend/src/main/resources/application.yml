@@ -41,3 +41,10 @@ app:
     enabled: ${APP_BOOTSTRAP_ADMIN_ENABLED:true}
     email: ${APP_BOOTSTRAP_ADMIN_EMAIL:}
     password: ${APP_BOOTSTRAP_ADMIN_PASSWORD:}
+  jwt:
+    issuer: ${JWT_ISSUER:ledgercore}
+    secret: ${JWT_SECRET:}
+    access-expiration-seconds: ${JWT_ACCESS_EXPIRATION_SECONDS:900}
+    refresh-expiration-seconds: ${JWT_REFRESH_EXPIRATION_SECONDS:604800}
+    refresh-grace-seconds: ${JWT_REFRESH_GRACE_SECONDS:10}
+    cookie-secure: ${COOKIE_SECURE:false}

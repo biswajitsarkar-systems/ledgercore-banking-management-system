@@ -1,0 +1,130 @@
+package io.github.biswajitsarkarsystems.ledgercore.common.exception;
+
+import io.github.biswajitsarkarsystems.ledgercore.auth.exception.InvalidRefreshTokenException;
+import io.github.biswajitsarkarsystems.ledgercore.auth.service.RefreshCookieService;
+import jakarta.servlet.http.HttpServletRequest;
+import java.net.URI;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+    private static final String ERROR_BASE_URI = "https://ledgercore.local/errors/";
+
+    private final RefreshCookieService refreshCookieService;
+
+    public GlobalExceptionHandler(RefreshCookieService refreshCookieService) {
+        this.refreshCookieService = refreshCookieService;
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ProblemDetail> handleValidation(
+            MethodArgumentNotValidException ex,
+            HttpServletRequest request) {
+        Map<String, String> fieldErrors = new LinkedHashMap<>();
+        for (FieldError error : ex.getBindingResult().getFieldErrors()) {
+            fieldErrors.putIfAbsent(error.getField(), error.getDefaultMessage());
+        }
+
+        ProblemDetail problem = buildProblem(
+                HttpStatus.BAD_REQUEST,
+                "validation-failed",
+                "Validation Failed",
+                "One or more request fields are invalid.",
+                request);
+        problem.setProperty("errors", fieldErrors);
+        return ResponseEntity.badRequest().body(problem);
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ProblemDetail> handleIllegalArgument(
+            IllegalArgumentException ex,
+            HttpServletRequest request) {
+        ProblemDetail problem = buildProblem(
+                HttpStatus.BAD_REQUEST,
+                "bad-request",
+                "Bad Request",
+                ex.getMessage(),
+                request);
+        return ResponseEntity.badRequest().body(problem);
+    }
+
+    @ExceptionHandler(UnauthorizedException.class)
+    public ResponseEntity<ProblemDetail> handleUnauthorized(
+            UnauthorizedException ex,
+            HttpServletRequest request) {
+        ProblemDetail problem = buildProblem(
+                HttpStatus.UNAUTHORIZED,
+                "unauthorized",
+                "Unauthorized",
+                ex.getMessage(),
+                request);
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(problem);
+    }
+
+    @ExceptionHandler(InvalidRefreshTokenException.class)
+    public ResponseEntity<ProblemDetail> handleInvalidRefreshToken(
+            InvalidRefreshTokenException ex,
+            HttpServletRequest request) {
+        ProblemDetail problem = buildProblem(
+                HttpStatus.UNAUTHORIZED,
+                ex.isReuseDetected() ? "refresh-token-reuse" : "invalid-refresh-token",
+                "Unauthorized",
+                ex.getMessage(),
+                request);
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .header(HttpHeaders.SET_COOKIE, refreshCookieService.buildClearCookie().toString())
+                .body(problem);
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ProblemDetail> handleAccessDenied(
+            AccessDeniedException ex,
+            HttpServletRequest request) {
+        ProblemDetail problem = buildProblem(
+                HttpStatus.FORBIDDEN,
+                "forbidden",
+                "Forbidden",
+                "You do not have permission to access this resource.",
+                request);
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(problem);
+    }
+
+    @ExceptionHandler(ConflictException.class)
+    public ResponseEntity<ProblemDetail> handleConflict(
+            ConflictException ex,
+            HttpServletRequest request) {
+        ProblemDetail problem = buildProblem(
+                HttpStatus.CONFLICT,
+                "conflict",
+                "Conflict",
+                ex.getMessage(),
+                request);
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+    }
+
+    private ProblemDetail buildProblem(
+            HttpStatus status,
+            String slug,
+            String title,
+            String detail,
+            HttpServletRequest request) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+        problem.setType(URI.create(ERROR_BASE_URI + slug));
+        problem.setTitle(title);
+        problem.setInstance(URI.create(request.getRequestURI()));
+        problem.setProperty("timestamp", Instant.now().toString());
+        return problem;
+    }
+}

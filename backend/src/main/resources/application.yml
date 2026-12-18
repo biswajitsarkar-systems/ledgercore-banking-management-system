@@ -10,6 +10,11 @@ spring:
     username: ${DB_USER:ledgercore_user}
     password: ${DB_PASSWORD:change_me_db_password}
     driver-class-name: com.mysql.cj.jdbc.Driver
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+    validate-on-migrate: true
   jpa:
     open-in-view: false
     hibernate:

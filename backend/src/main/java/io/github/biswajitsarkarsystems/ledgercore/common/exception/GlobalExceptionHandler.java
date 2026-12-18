@@ -11,6 +11,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -44,6 +45,19 @@ public class GlobalExceptionHandler {
                 "One or more request fields are invalid.",
                 request);
         problem.setProperty("errors", fieldErrors);
+        return ResponseEntity.badRequest().body(problem);
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ProblemDetail> handleMalformedBody(
+            HttpMessageNotReadableException ex,
+            HttpServletRequest request) {
+        ProblemDetail problem = buildProblem(
+                HttpStatus.BAD_REQUEST,
+                "malformed-request",
+                "Bad Request",
+                "Request body is missing or contains invalid values.",
+                request);
         return ResponseEntity.badRequest().body(problem);
     }
 
@@ -101,6 +115,19 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(problem);
     }
 
+    @ExceptionHandler(ResourceNotFoundException.class)
+    public ResponseEntity<ProblemDetail> handleNotFound(
+            ResourceNotFoundException ex,
+            HttpServletRequest request) {
+        ProblemDetail problem = buildProblem(
+                HttpStatus.NOT_FOUND,
+                "not-found",
+                "Not Found",
+                ex.getMessage(),
+                request);
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(problem);
+    }
+
     @ExceptionHandler(ConflictException.class)
     public ResponseEntity<ProblemDetail> handleConflict(
             ConflictException ex,
@@ -112,6 +139,20 @@ public class GlobalExceptionHandler {
                 ex.getMessage(),
                 request);
         return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+    }
+
+    @ExceptionHandler(BusinessRuleException.class)
+    public ResponseEntity<ProblemDetail> handleBusinessRule(
+            BusinessRuleException ex,
+            HttpServletRequest request) {
+        HttpStatus status = HttpStatus.valueOf(422);
+        ProblemDetail problem = buildProblem(
+                status,
+                "business-rule-violation",
+                "Business Rule Violation",
+                ex.getMessage(),
+                request);
+        return ResponseEntity.status(status).body(problem);
     }
 
     private ProblemDetail buildProblem(

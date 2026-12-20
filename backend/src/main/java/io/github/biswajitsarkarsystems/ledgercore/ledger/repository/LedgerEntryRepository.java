@@ -1,0 +1,74 @@
+package io.github.biswajitsarkarsystems.ledgercore.ledger.repository;
+
+import io.github.biswajitsarkarsystems.ledgercore.ledger.domain.EntryDirection;
+import io.github.biswajitsarkarsystems.ledgercore.ledger.domain.LedgerEntry;
+import io.github.biswajitsarkarsystems.ledgercore.ledger.domain.TransactionType;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+public interface LedgerEntryRepository extends JpaRepository<LedgerEntry, Long> {
+
+    @Query("""
+            SELECT e
+            FROM LedgerEntry e
+            JOIN FETCH e.account
+            WHERE e.transaction.id = :transactionId
+            ORDER BY e.id ASC
+            """)
+    List<LedgerEntry> findAllByTransactionIdWithAccount(@Param("transactionId") Long transactionId);
+
+    @Query(
+            value = """
+                    SELECT e
+                    FROM LedgerEntry e
+                    JOIN FETCH e.transaction
+                    JOIN FETCH e.account
+                    WHERE e.account.id = :accountId
+                    ORDER BY e.createdAt DESC, e.id DESC
+                    """,
+            countQuery = """
+                    SELECT COUNT(e)
+                    FROM LedgerEntry e
+                    WHERE e.account.id = :accountId
+                    """)
+    Page<LedgerEntry> findPageByAccountId(@Param("accountId") Long accountId, Pageable pageable);
+
+    @Query("""
+            SELECT COALESCE(SUM(e.amount), 0)
+            FROM LedgerEntry e
+            JOIN e.transaction t
+            WHERE e.account.id = :accountId
+              AND e.direction = :direction
+              AND t.type IN :types
+              AND e.createdAt >= :windowStart
+              AND e.createdAt < :windowEnd
+            """)
+    BigDecimal sumAmountByAccountAndDirectionAndTypesInWindow(
+            @Param("accountId") Long accountId,
+            @Param("direction") EntryDirection direction,
+            @Param("types") Collection<TransactionType> types,
+            @Param("windowStart") Instant windowStart,
+            @Param("windowEnd") Instant windowEnd);
+
+    @Query("""
+            SELECT COALESCE(SUM(CASE WHEN e.direction = :creditDirection THEN e.amount ELSE -e.amount END), 0)
+            FROM LedgerEntry e
+            """)
+    BigDecimal calculateGlobalSignedBalance(@Param("creditDirection") EntryDirection creditDirection);
+
+    @Query("""
+            SELECT COALESCE(SUM(CASE WHEN e.direction = :creditDirection THEN e.amount ELSE -e.amount END), 0)
+            FROM LedgerEntry e
+            WHERE e.account.id = :accountId
+            """)
+    BigDecimal calculateAccountSignedBalance(
+            @Param("accountId") Long accountId,
+            @Param("creditDirection") EntryDirection creditDirection);
+}

@@ -11,6 +11,7 @@ import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import org.springframework.data.domain.Page;
 
 public final class LedgerDtos {
 
@@ -130,6 +131,25 @@ public final class LedgerDtos {
                     entry.getCurrency(),
                     tx.getDescription(),
                     entry.getCreatedAt());
+        }
+    }
+
+    public record PagedLedgerEntriesResponse(
+            List<AccountLedgerEntryResponse> content,
+            int page,
+            int size,
+            long totalElements,
+            int totalPages,
+            boolean last) {
+
+        public static PagedLedgerEntriesResponse from(Page<AccountLedgerEntryResponse> pageData) {
+            return new PagedLedgerEntriesResponse(
+                    pageData.getContent(),
+                    pageData.getNumber(),
+                    pageData.getSize(),
+                    pageData.getTotalElements(),
+                    pageData.getTotalPages(),
+                    pageData.isLast());
         }
     }
 }

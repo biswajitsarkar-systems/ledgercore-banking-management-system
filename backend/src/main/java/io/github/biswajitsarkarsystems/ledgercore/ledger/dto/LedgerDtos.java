@@ -6,6 +6,7 @@ import io.github.biswajitsarkarsystems.ledgercore.ledger.domain.LedgerTransactio
 import io.github.biswajitsarkarsystems.ledgercore.ledger.domain.TransactionType;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
@@ -58,6 +59,12 @@ public final class LedgerDtos {
 
             @Size(max = 255, message = "Description must be at most 255 characters")
             String description) {
+    }
+
+    public record ReversalRequest(
+            @NotBlank(message = "Reversal reason is required")
+            @Size(max = 255, message = "Reversal reason must be at most 255 characters")
+            String reason) {
     }
 
     public record LedgerEntryResponse(

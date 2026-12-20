@@ -47,7 +47,7 @@ class IdempotencyServiceTest {
     @Test
     void executesActionAndPersistsSerializedResponseForNewKey() {
         DepositRequest request = new DepositRequest(5L, new BigDecimal("1000.00"), "Initial deposit");
-        when(repository.findLockedByUserIdAndIdempotencyKey(10L, "key-001")).thenReturn(Optional.empty());
+        when(repository.findByUserIdAndIdempotencyKey(10L, "key-001")).thenReturn(Optional.empty());
         when(repository.saveAndFlush(any(IdempotencyKey.class))).thenAnswer(inv -> inv.getArgument(0));
         when(repository.save(any(IdempotencyKey.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -79,7 +79,7 @@ class IdempotencyServiceTest {
         IdempotencyKey existing = new IdempotencyKey(user, "key-002", hash);
         existing.complete(201, objectMapper.writeValueAsString(new SampleResponse(42L, "TXN-DEP-42")));
 
-        when(repository.findLockedByUserIdAndIdempotencyKey(10L, "key-002")).thenReturn(Optional.of(existing));
+        when(repository.findByUserIdAndIdempotencyKey(10L, "key-002")).thenReturn(Optional.of(existing));
 
         AtomicInteger calls = new AtomicInteger();
         IdempotentResult<SampleResponse> result = idempotencyService.execute(
@@ -109,7 +109,7 @@ class IdempotencyServiceTest {
                 user, "key-003", idempotencyService.hashRequest("DEPOSIT", originalRequest));
         existing.complete(201, "{\"id\":1,\"referenceId\":\"TXN-1\"}");
 
-        when(repository.findLockedByUserIdAndIdempotencyKey(10L, "key-003")).thenReturn(Optional.of(existing));
+        when(repository.findByUserIdAndIdempotencyKey(10L, "key-003")).thenReturn(Optional.of(existing));
 
         assertThatThrownBy(() -> idempotencyService.execute(
                 user, "key-003", "DEPOSIT", mutatedRequest, 201, SampleResponse.class,

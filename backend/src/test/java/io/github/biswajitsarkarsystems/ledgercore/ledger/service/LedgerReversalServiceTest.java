@@ -126,7 +126,6 @@ class LedgerReversalServiceTest {
         stubIdempotencyPassthrough();
         stubPersistence();
 
-        // Simulate post-transfer state: Account A sent 1500.50 to Account B
         accountA.credit(new BigDecimal("500.0000"));
         accountB.credit(new BigDecimal("1500.5000"));
 
@@ -141,9 +140,11 @@ class LedgerReversalServiceTest {
         when(userRepository.findById(2L)).thenReturn(Optional.of(adminUser));
         when(transactionRepository.findById(100L)).thenReturn(Optional.of(originalTx));
         when(transactionRepository.existsByReversesTransactionId(100L)).thenReturn(false);
-        when(entryRepository.findAllByTransactionIdWithAccount(100L)).thenReturn(originalEntries);
+        when(entryRepository.findDistinctAccountIdsByTransactionIdOrderByAccountIdAsc(100L))
+                .thenReturn(List.of(5L, 10L));
         when(accountRepository.findLockedAllByIdInOrderByIdAsc(List.of(5L, 10L)))
                 .thenReturn(List.of(accountB, accountA));
+        when(entryRepository.findAllByTransactionIdWithAccount(100L)).thenReturn(originalEntries);
 
         IdempotentResult<TransactionResponse> result = reversalService.reverseTransaction(
                 100L, adminPrincipal, new ReversalRequest("Customer dispute"), "rev-key-1");
@@ -186,9 +187,11 @@ class LedgerReversalServiceTest {
         when(userRepository.findById(2L)).thenReturn(Optional.of(adminUser));
         when(transactionRepository.findById(101L)).thenReturn(Optional.of(originalTx));
         when(transactionRepository.existsByReversesTransactionId(101L)).thenReturn(false);
-        when(entryRepository.findAllByTransactionIdWithAccount(101L)).thenReturn(originalEntries);
+        when(entryRepository.findDistinctAccountIdsByTransactionIdOrderByAccountIdAsc(101L))
+                .thenReturn(List.of(5L, 10L));
         when(accountRepository.findLockedAllByIdInOrderByIdAsc(List.of(5L, 10L)))
                 .thenReturn(List.of(accountB, accountA));
+        when(entryRepository.findAllByTransactionIdWithAccount(101L)).thenReturn(originalEntries);
 
         IdempotentResult<TransactionResponse> result = reversalService.reverseTransaction(
                 101L, adminPrincipal, new ReversalRequest("Fraud clawback"), "rev-key-frozen");
@@ -216,9 +219,11 @@ class LedgerReversalServiceTest {
         when(userRepository.findById(2L)).thenReturn(Optional.of(adminUser));
         when(transactionRepository.findById(102L)).thenReturn(Optional.of(originalTx));
         when(transactionRepository.existsByReversesTransactionId(102L)).thenReturn(false);
-        when(entryRepository.findAllByTransactionIdWithAccount(102L)).thenReturn(originalEntries);
+        when(entryRepository.findDistinctAccountIdsByTransactionIdOrderByAccountIdAsc(102L))
+                .thenReturn(List.of(5L, 10L));
         when(accountRepository.findLockedAllByIdInOrderByIdAsc(List.of(5L, 10L)))
                 .thenReturn(List.of(accountB, accountA));
+        when(entryRepository.findAllByTransactionIdWithAccount(102L)).thenReturn(originalEntries);
 
         assertThatThrownBy(() -> reversalService.reverseTransaction(
                 102L, adminPrincipal, new ReversalRequest("Too late"), "rev-key-closed"))
@@ -267,7 +272,6 @@ class LedgerReversalServiceTest {
     void reverseRejectsWhenBeneficiaryHasInsufficientBalanceForCompensatingDebit() {
         stubIdempotencyPassthrough();
 
-        // Account B only has 200 left, cannot reverse a 500 credit
         accountB.credit(new BigDecimal("200.0000"));
 
         LedgerTransaction originalTx = LedgerTransaction.standard(
@@ -281,9 +285,11 @@ class LedgerReversalServiceTest {
         when(userRepository.findById(2L)).thenReturn(Optional.of(adminUser));
         when(transactionRepository.findById(105L)).thenReturn(Optional.of(originalTx));
         when(transactionRepository.existsByReversesTransactionId(105L)).thenReturn(false);
-        when(entryRepository.findAllByTransactionIdWithAccount(105L)).thenReturn(originalEntries);
+        when(entryRepository.findDistinctAccountIdsByTransactionIdOrderByAccountIdAsc(105L))
+                .thenReturn(List.of(5L, 10L));
         when(accountRepository.findLockedAllByIdInOrderByIdAsc(List.of(5L, 10L)))
                 .thenReturn(List.of(accountB, accountA));
+        when(entryRepository.findAllByTransactionIdWithAccount(105L)).thenReturn(originalEntries);
 
         assertThatThrownBy(() -> reversalService.reverseTransaction(
                 105L, adminPrincipal, new ReversalRequest("Clawback"), "rev-key-insuff"))

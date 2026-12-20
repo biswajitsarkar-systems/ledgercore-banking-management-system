@@ -10,6 +10,8 @@ import org.springframework.data.repository.query.Param;
 
 public interface IdempotencyKeyRepository extends JpaRepository<IdempotencyKey, Long> {
 
+    Optional<IdempotencyKey> findByUserIdAndIdempotencyKey(Long userId, String idempotencyKey);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT k FROM IdempotencyKey k WHERE k.user.id = :userId AND k.idempotencyKey = :key")
     Optional<IdempotencyKey> findLockedByUserIdAndIdempotencyKey(

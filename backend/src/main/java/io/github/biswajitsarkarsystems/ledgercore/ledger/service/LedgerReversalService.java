@@ -29,6 +29,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -53,7 +54,7 @@ public class LedgerReversalService {
         this.idempotencyService = idempotencyService;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public IdempotentResult<TransactionResponse> reverseTransaction(
             Long originalTransactionId,
             AuthenticatedUser principal,
@@ -95,16 +96,12 @@ public class LedgerReversalService {
             throw new ConflictException("Transaction has already been reversed.");
         }
 
-        List<LedgerEntry> originalEntries = entryRepository.findAllByTransactionIdWithAccount(originalTransactionId);
-        if (originalEntries.isEmpty()) {
+        // Fetch only scalar account IDs first so Account entities are NEVER loaded before acquiring FOR UPDATE locks.
+        List<Long> sortedAccountIds = entryRepository
+                .findDistinctAccountIdsByTransactionIdOrderByAccountIdAsc(originalTransactionId);
+        if (sortedAccountIds.isEmpty()) {
             throw new IllegalStateException("Original transaction has no ledger entries to reverse.");
         }
-
-        List<Long> sortedAccountIds = originalEntries.stream()
-                .map(entry -> entry.getAccount().getId())
-                .distinct()
-                .sorted()
-                .toList();
 
         Map<Long, Account> lockedAccounts = accountRepository.findLockedAllByIdInOrderByIdAsc(sortedAccountIds)
                 .stream()
@@ -121,6 +118,11 @@ public class LedgerReversalService {
         // Re-check after acquiring row locks (DB UNIQUE constraint also guards concurrent reversals).
         if (transactionRepository.existsByReversesTransactionId(originalTransactionId)) {
             throw new ConflictException("Transaction has already been reversed.");
+        }
+
+        List<LedgerEntry> originalEntries = entryRepository.findAllByTransactionIdWithAccount(originalTransactionId);
+        if (originalEntries.isEmpty()) {
+            throw new IllegalStateException("Original transaction has no ledger entries to reverse.");
         }
 
         validateAccountsForReversal(originalEntries, lockedAccounts);
@@ -160,8 +162,6 @@ public class LedgerReversalService {
             Long accountId = entry.getAccount().getId();
             Account account = lockedAccounts.get(accountId);
 
-            // Admin reversals are permitted on ACTIVE and FROZEN accounts (e.g., fraud freeze),
-            // but CLOSED accounts are immutable and cannot accept compensating entries.
             if (account.getStatus() == AccountStatus.CLOSED) {
                 throw new BusinessRuleException(
                         "Cannot reverse transaction: account " + account.getAccountNumber() + " is CLOSED.");

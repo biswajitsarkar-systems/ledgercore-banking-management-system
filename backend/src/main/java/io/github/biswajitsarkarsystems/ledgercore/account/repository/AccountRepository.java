@@ -28,6 +28,9 @@ public interface AccountRepository extends JpaRepository<Account, Long> {
 
     Optional<Account> findFirstByType(AccountType type);
 
+    @Query("SELECT a.id FROM Account a WHERE a.type = :type")
+    Optional<Long> findIdByType(@Param("type") AccountType type);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT a FROM Account a WHERE a.id = :id")
     Optional<Account> findLockedById(@Param("id") Long id);

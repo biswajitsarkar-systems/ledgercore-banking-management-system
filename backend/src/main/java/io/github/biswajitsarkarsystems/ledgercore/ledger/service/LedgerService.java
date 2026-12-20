@@ -38,6 +38,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -84,7 +85,7 @@ public class LedgerService {
         this.clock = clock;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public IdempotentResult<TransactionResponse> deposit(
             AuthenticatedUser principal,
             DepositRequest request,
@@ -105,7 +106,7 @@ public class LedgerService {
                 () -> executeDeposit(initiator, request.accountId(), amount, request.description()));
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public IdempotentResult<TransactionResponse> withdraw(
             AuthenticatedUser principal,
             WithdrawalRequest request,
@@ -126,7 +127,7 @@ public class LedgerService {
                 () -> executeWithdrawal(principal, initiator, request.accountId(), amount, request.description()));
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public IdempotentResult<TransactionResponse> transfer(
             AuthenticatedUser principal,
             TransferRequest request,
@@ -193,13 +194,13 @@ public class LedgerService {
             Long targetAccountId,
             BigDecimal amount,
             String description) {
-        Account systemCashLookup = findSystemCashAccount();
-        if (systemCashLookup.getId().equals(targetAccountId)) {
+        Long systemCashId = findSystemCashAccountId();
+        if (systemCashId.equals(targetAccountId)) {
             throw new BusinessRuleException("Cannot deposit directly into SYSTEM_CASH account.");
         }
 
-        Map<Long, Account> locked = lockTwoAccountsInOrder(systemCashLookup.getId(), targetAccountId);
-        Account systemCash = requireLocked(locked, systemCashLookup.getId(), "SYSTEM_CASH account not found.");
+        Map<Long, Account> locked = lockTwoAccountsInOrder(systemCashId, targetAccountId);
+        Account systemCash = requireLocked(locked, systemCashId, "SYSTEM_CASH account not found.");
         Account targetAccount = requireLocked(locked, targetAccountId, "Target account not found.");
 
         validateOperationalCustomerAccount(targetAccount, "Target account");
@@ -227,14 +228,14 @@ public class LedgerService {
             Long sourceAccountId,
             BigDecimal amount,
             String description) {
-        Account systemCashLookup = findSystemCashAccount();
-        if (systemCashLookup.getId().equals(sourceAccountId)) {
+        Long systemCashId = findSystemCashAccountId();
+        if (systemCashId.equals(sourceAccountId)) {
             throw new BusinessRuleException("Cannot withdraw directly from SYSTEM_CASH account.");
         }
 
-        Map<Long, Account> locked = lockTwoAccountsInOrder(sourceAccountId, systemCashLookup.getId());
+        Map<Long, Account> locked = lockTwoAccountsInOrder(sourceAccountId, systemCashId);
         Account sourceAccount = requireLocked(locked, sourceAccountId, "Source account not found.");
-        Account systemCash = requireLocked(locked, systemCashLookup.getId(), "SYSTEM_CASH account not found.");
+        Account systemCash = requireLocked(locked, systemCashId, "SYSTEM_CASH account not found.");
 
         enforceOwnershipOrAdmin(sourceAccount, principal);
         validateOperationalCustomerAccount(sourceAccount, "Source account");
@@ -307,8 +308,8 @@ public class LedgerService {
         return account;
     }
 
-    private Account findSystemCashAccount() {
-        return accountRepository.findFirstByType(AccountType.SYSTEM_CASH)
+    private Long findSystemCashAccountId() {
+        return accountRepository.findIdByType(AccountType.SYSTEM_CASH)
                 .orElseThrow(() -> new IllegalStateException("SYSTEM_CASH account is missing from database."));
     }
 

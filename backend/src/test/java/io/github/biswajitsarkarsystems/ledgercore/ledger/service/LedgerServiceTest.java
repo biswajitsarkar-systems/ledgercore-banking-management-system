@@ -147,7 +147,7 @@ class LedgerServiceTest {
         stubPersistence();
 
         when(userRepository.findById(2L)).thenReturn(Optional.of(adminUser));
-        when(accountRepository.findFirstByType(AccountType.SYSTEM_CASH)).thenReturn(Optional.of(systemCash));
+        when(accountRepository.findIdByType(AccountType.SYSTEM_CASH)).thenReturn(Optional.of(1L));
         when(accountRepository.findLockedAllByIdInOrderByIdAsc(List.of(1L, 10L)))
                 .thenReturn(List.of(systemCash, accountA));
 
@@ -171,7 +171,6 @@ class LedgerServiceTest {
         accountA.credit(new BigDecimal("3000.0000"));
 
         when(userRepository.findById(10L)).thenReturn(Optional.of(customerUser));
-        // Source ID is 10, destination ID is 5 -> MUST lock in sorted order [5, 10] to prevent deadlocks
         when(accountRepository.findLockedAllByIdInOrderByIdAsc(List.of(5L, 10L)))
                 .thenReturn(List.of(accountB, accountA));
         when(entryRepository.sumAmountByAccountAndDirectionAndTypesInWindow(
@@ -203,7 +202,7 @@ class LedgerServiceTest {
         accountA.credit(new BigDecimal("4000.0000"));
 
         when(userRepository.findById(10L)).thenReturn(Optional.of(customerUser));
-        when(accountRepository.findFirstByType(AccountType.SYSTEM_CASH)).thenReturn(Optional.of(systemCash));
+        when(accountRepository.findIdByType(AccountType.SYSTEM_CASH)).thenReturn(Optional.of(1L));
         when(accountRepository.findLockedAllByIdInOrderByIdAsc(List.of(1L, 10L)))
                 .thenReturn(List.of(systemCash, accountA));
         when(entryRepository.sumAmountByAccountAndDirectionAndTypesInWindow(

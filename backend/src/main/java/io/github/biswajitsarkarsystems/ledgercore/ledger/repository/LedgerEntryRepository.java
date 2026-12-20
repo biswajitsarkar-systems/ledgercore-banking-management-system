@@ -16,6 +16,15 @@ import org.springframework.data.repository.query.Param;
 public interface LedgerEntryRepository extends JpaRepository<LedgerEntry, Long> {
 
     @Query("""
+            SELECT DISTINCT e.account.id
+            FROM LedgerEntry e
+            WHERE e.transaction.id = :transactionId
+            ORDER BY e.account.id ASC
+            """)
+    List<Long> findDistinctAccountIdsByTransactionIdOrderByAccountIdAsc(
+            @Param("transactionId") Long transactionId);
+
+    @Query("""
             SELECT e
             FROM LedgerEntry e
             JOIN FETCH e.account

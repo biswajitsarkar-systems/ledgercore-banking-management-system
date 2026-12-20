@@ -38,7 +38,7 @@ public class IdempotencyService {
         String requestHash = hashRequest(operation, requestPayload);
 
         Optional<IdempotencyKey> existingOpt = idempotencyKeyRepository
-                .findLockedByUserIdAndIdempotencyKey(user.getId(), key);
+                .findByUserIdAndIdempotencyKey(user.getId(), key);
 
         if (existingOpt.isPresent()) {
             IdempotencyKey existing = existingOpt.get();

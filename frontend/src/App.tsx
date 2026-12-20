@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { AdminWorkspace } from "./components/AdminWorkspace";
 import { AuthScreen } from "./components/AuthScreen";
 import { CustomerWorkspace } from "./components/CustomerWorkspace";
 import { AuthProvider, useAuth } from "./context/AuthContext";
@@ -70,17 +71,7 @@ function BankingShell() {
                 </nav>
             )}
 
-            {currentView === "banking" ? (
-                <CustomerWorkspace />
-            ) : (
-                <section className="panel">
-                    <h3>Admin Control Center</h3>
-                    <p className="muted" style={{ marginTop: 8 }}>
-                        Cash deposits, freeze/unfreeze, daily limit updates, transaction reversals, and live ledger
-                        reconciliation will mount here in M07.3.
-                    </p>
-                </section>
-            )}
+            {currentView === "banking" ? <CustomerWorkspace /> : <AdminWorkspace />}
         </div>
     );
 }

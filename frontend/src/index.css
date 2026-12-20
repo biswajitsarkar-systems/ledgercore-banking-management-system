@@ -219,6 +219,26 @@ p {
     background: rgba(239, 68, 68, 0.25);
 }
 
+.btn-warn {
+    background: rgba(245, 158, 11, 0.16);
+    border-color: rgba(245, 158, 11, 0.4);
+    color: #fcd34d;
+}
+
+.btn-warn:hover:not(:disabled) {
+    background: rgba(245, 158, 11, 0.28);
+}
+
+.btn-success {
+    background: rgba(16, 185, 129, 0.16);
+    border-color: rgba(16, 185, 129, 0.4);
+    color: #6ee7b7;
+}
+
+.btn-success:hover:not(:disabled) {
+    background: rgba(16, 185, 129, 0.28);
+}
+
 .alert {
     padding: 11px 14px;
     border-radius: 8px;
@@ -490,8 +510,9 @@ p {
     justify-content: flex-end;
 }
 
-/* Quick Chips */
-.chip-row {
+/* Quick Chips & Filters */
+.chip-row,
+.filter-bar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -510,6 +531,49 @@ p {
 
 .chip-btn:hover {
     border-color: var(--primary);
+}
+
+.chip-active {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
+}
+
+/* Admin Audit Banner & Inline Limit Editor */
+.audit-banner {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 16px;
+    border-radius: 10px;
+}
+
+.audit-banner-ok {
+    background: rgba(16, 185, 129, 0.1);
+    border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.audit-banner-fail {
+    background: rgba(239, 68, 68, 0.12);
+    border: 1px solid rgba(239, 68, 68, 0.45);
+}
+
+.limit-inline-form {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.limit-inline-form input {
+    width: 110px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 0.84rem;
 }
 
 /* Data Tables & Pagination */

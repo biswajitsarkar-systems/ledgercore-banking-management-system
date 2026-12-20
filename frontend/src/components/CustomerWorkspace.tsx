@@ -537,6 +537,7 @@ export function CustomerWorkspace() {
                                     min="0.0001"
                                     step="any"
                                     required
+                                    onWheel={(e) => e.currentTarget.blur()}
                                     value={amountInput}
                                     onChange={(e) => setAmountInput(e.target.value)}
                                     placeholder="1000.00"

@@ -1,5 +1,6 @@
 package io.github.biswajitsarkarsystems.ledgercore.ledger.dto;
 
+import io.github.biswajitsarkarsystems.ledgercore.account.domain.AccountType;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.domain.EntryDirection;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.domain.LedgerEntry;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.domain.LedgerTransaction;
@@ -158,5 +159,28 @@ public final class LedgerDtos {
                     pageData.getTotalPages(),
                     pageData.isLast());
         }
+    }
+
+    public record AccountDiscrepancy(
+            Long accountId,
+            String accountNumber,
+            AccountType accountType,
+            BigDecimal storedBalance,
+            BigDecimal ledgerComputedBalance,
+            BigDecimal discrepancy) {
+    }
+
+    public record ReconciliationReportResponse(
+            boolean balanced,
+            Instant checkedAt,
+            String currency,
+            long totalAccountsChecked,
+            long totalTransactions,
+            long totalLedgerEntries,
+            BigDecimal globalLedgerSignedSum,
+            BigDecimal globalAccountsBalanceSum,
+            boolean globalLedgerZeroSum,
+            boolean globalAccountsZeroSum,
+            List<AccountDiscrepancy> discrepancies) {
     }
 }

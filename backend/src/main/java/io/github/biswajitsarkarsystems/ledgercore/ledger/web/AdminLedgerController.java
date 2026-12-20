@@ -1,14 +1,17 @@
 package io.github.biswajitsarkarsystems.ledgercore.ledger.web;
 
+import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.ReconciliationReportResponse;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.ReversalRequest;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.TransactionResponse;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.service.IdempotencyService.IdempotentResult;
+import io.github.biswajitsarkarsystems.ledgercore.ledger.service.LedgerReconciliationService;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.service.LedgerReversalService;
 import io.github.biswajitsarkarsystems.ledgercore.security.AuthenticatedUser;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -22,9 +25,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminLedgerController {
 
     private final LedgerReversalService ledgerReversalService;
+    private final LedgerReconciliationService ledgerReconciliationService;
 
-    public AdminLedgerController(LedgerReversalService ledgerReversalService) {
+    public AdminLedgerController(
+            LedgerReversalService ledgerReversalService,
+            LedgerReconciliationService ledgerReconciliationService) {
         this.ledgerReversalService = ledgerReversalService;
+        this.ledgerReconciliationService = ledgerReconciliationService;
     }
 
     @PostMapping("/transactions/{transactionId}/reverse")
@@ -38,5 +45,10 @@ public class AdminLedgerController {
         return ResponseEntity.status(result.httpStatus())
                 .header(LedgerController.IDEMPOTENCY_REPLAYED_HEADER, String.valueOf(result.replayed()))
                 .body(result.body());
+    }
+
+    @GetMapping("/ledger/reconciliation")
+    public ResponseEntity<ReconciliationReportResponse> reconcileLedger() {
+        return ResponseEntity.ok(ledgerReconciliationService.reconcile());
     }
 }

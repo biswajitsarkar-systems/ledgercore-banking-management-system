@@ -58,17 +58,32 @@ public interface LedgerEntryRepository extends JpaRepository<LedgerEntry, Long> 
             @Param("windowEnd") Instant windowEnd);
 
     @Query("""
-            SELECT COALESCE(SUM(CASE WHEN e.direction = :creditDirection THEN e.amount ELSE -e.amount END), 0)
+            SELECT SUM(CASE WHEN e.direction = :creditDirection THEN e.amount ELSE -e.amount END)
             FROM LedgerEntry e
             """)
     BigDecimal calculateGlobalSignedBalance(@Param("creditDirection") EntryDirection creditDirection);
 
     @Query("""
-            SELECT COALESCE(SUM(CASE WHEN e.direction = :creditDirection THEN e.amount ELSE -e.amount END), 0)
+            SELECT SUM(CASE WHEN e.direction = :creditDirection THEN e.amount ELSE -e.amount END)
             FROM LedgerEntry e
             WHERE e.account.id = :accountId
             """)
     BigDecimal calculateAccountSignedBalance(
             @Param("accountId") Long accountId,
             @Param("creditDirection") EntryDirection creditDirection);
+
+    @Query("""
+            SELECT e.account.id AS accountId,
+                   SUM(CASE WHEN e.direction = :creditDirection THEN e.amount ELSE -e.amount END) AS netBalance
+            FROM LedgerEntry e
+            GROUP BY e.account.id
+            """)
+    List<AccountLedgerSum> calculateAllAccountSignedBalances(
+            @Param("creditDirection") EntryDirection creditDirection);
+
+    interface AccountLedgerSum {
+        Long getAccountId();
+
+        BigDecimal getNetBalance();
+    }
 }

@@ -2,6 +2,7 @@ package io.github.biswajitsarkarsystems.ledgercore.common.exception;
 
 import io.github.biswajitsarkarsystems.ledgercore.auth.exception.InvalidRefreshTokenException;
 import io.github.biswajitsarkarsystems.ledgercore.auth.service.RefreshCookieService;
+import io.github.biswajitsarkarsystems.ledgercore.common.web.CorrelationIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.time.Instant;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.slf4j.MDC;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -194,6 +196,10 @@ public class GlobalExceptionHandler {
         problem.setTitle(title);
         problem.setInstance(URI.create(request.getRequestURI()));
         problem.setProperty("timestamp", Instant.now().toString());
+        String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
+        if (correlationId != null && !correlationId.isBlank()) {
+            problem.setProperty("correlationId", correlationId);
+        }
         return problem;
     }
 }

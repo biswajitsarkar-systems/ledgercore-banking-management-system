@@ -69,6 +69,20 @@
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
 
+        <!-- Bucket4j In-Memory Rate Limiting (429 + Retry-After) -->
+        <dependency>
+            <groupId>com.bucket4j</groupId>
+            <artifactId>bucket4j-core</artifactId>
+            <version>8.10.1</version>
+        </dependency>
+
+        <!-- Swagger UI Static Assets (Spring Boot 4.1 / Jackson 3 Safe) -->
+        <dependency>
+            <groupId>org.webjars</groupId>
+            <artifactId>swagger-ui</artifactId>
+            <version>5.18.2</version>
+        </dependency>
+
         <!-- MySQL 8.4 LTS JDBC Driver -->
         <dependency>
             <groupId>com.mysql</groupId>

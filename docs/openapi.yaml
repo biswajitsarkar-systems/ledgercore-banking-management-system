@@ -1,0 +1,1006 @@
+openapi: 3.1.0
+info:
+  title: LedgerCore Banking Management System API
+  version: 0.1.0
+  description: >
+    Double-entry core banking REST API built with Spring Boot, JPA, Flyway, and MySQL 8.4.
+    Features atomic pessimistic-locked ledger postings (DECIMAL(19,4) INR), single-transaction
+    idempotency key enforcement, JWT access tokens with HttpOnly SameSite=Strict refresh
+    cookie rotation, role-based access control (CUSTOMER / ADMIN), compensating reversals,
+    and real-time ledger reconciliation.
+  contact:
+    name: Biswajit Sarkar
+    url: https://github.com/biswajitsarkar-systems/ledgercore-banking-management-system
+
+servers:
+  - url: http://localhost:8081
+    description: Local Spring Boot Backend (default .env port 8081)
+  - url: http://localhost:5173
+    description: Full-Stack Docker / Vite Reverse Proxy (same-origin /api)
+
+tags:
+  - name: Health
+    description: Service health monitoring
+  - name: Auth
+    description: Registration, login, HttpOnly cookie refresh rotation, and logout
+  - name: User Profile
+    description: Authenticated user profile management
+  - name: Accounts
+    description: Customer checking and savings account lifecycle
+  - name: Ledger
+    description: Atomic double-entry deposits, withdrawals, transfers, and statements
+  - name: Admin Accounts
+    description: Administrative account directory, freeze/unfreeze, and daily limit controls
+  - name: Admin Ledger
+    description: Compensating transaction reversals and zero-sum ledger reconciliation audit
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Short-lived JWT access token returned by login, register, or refresh.
+    RefreshCookie:
+      type: apiKey
+      in: cookie
+      name: lc_refresh_token
+      description: HttpOnly SameSite=Strict refresh token cookie automatically managed by browsers/Postman.
+
+  parameters:
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Unique client-generated key preventing duplicate money movement on retries.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        example: trf-9d8a1c64-32f9-4b11-94c8-2f001d8f401a
+
+  schemas:
+    ProblemDetail:
+      type: object
+      required: [title, status, detail]
+      properties:
+        type:
+          type: string
+          format: uri
+          example: https://ledgercore.local/errors/business-rule
+        title:
+          type: string
+          example: Business Rule Violation
+        status:
+          type: integer
+          example: 422
+        detail:
+          type: string
+          example: Insufficient funds for debit operation.
+        instance:
+          type: string
+          example: /api/v1/transfers
+        timestamp:
+          type: string
+          format: date-time
+        errors:
+          type: object
+          additionalProperties:
+            type: string
+
+    UserRole:
+      type: string
+      enum: [CUSTOMER, ADMIN]
+
+    AccountType:
+      type: string
+      enum: [CHECKING, SAVINGS, SYSTEM_CASH]
+
+    CustomerAccountType:
+      type: string
+      enum: [CHECKING, SAVINGS]
+
+    AccountStatus:
+      type: string
+      enum: [ACTIVE, FROZEN, CLOSED]
+
+    TransactionType:
+      type: string
+      enum: [TRANSFER, DEPOSIT, WITHDRAWAL, REVERSAL]
+
+    EntryDirection:
+      type: string
+      enum: [DEBIT, CREDIT]
+
+    RegisterRequest:
+      type: object
+      required: [username, email, password, fullName]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 50
+          pattern: "^[a-zA-Z0-9._-]+$"
+          example: biswajit.sarkar
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          example: biswajit@example.com
+        password:
+          type: string
+          minLength: 8
+          maxLength: 100
+          example: StrongPass@123
+        fullName:
+          type: string
+          maxLength: 120
+          example: Biswajit Sarkar
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          example: admin@ledgercore.local
+        password:
+          type: string
+          example: ChangeMeAdmin@123
+
+    UserProfileResponse:
+      type: object
+      required: [id, username, email, fullName, role, createdAt, updatedAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        fullName:
+          type: string
+        role:
+          $ref: "#/components/schemas/UserRole"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    UpdateProfileRequest:
+      type: object
+      properties:
+        fullName:
+          type: string
+          maxLength: 120
+        email:
+          type: string
+          format: email
+          maxLength: 255
+
+    AuthResponse:
+      type: object
+      required: [accessToken, tokenType, expiresIn, user]
+      properties:
+        accessToken:
+          type: string
+        tokenType:
+          type: string
+          example: Bearer
+        expiresIn:
+          type: integer
+          format: int64
+          example: 900
+        user:
+          $ref: "#/components/schemas/UserProfileResponse"
+
+    CreateAccountRequest:
+      type: object
+      required: [type]
+      properties:
+        type:
+          $ref: "#/components/schemas/CustomerAccountType"
+        dailyLimit:
+          type: number
+          minimum: 0
+          example: 50000.0000
+
+    UpdateDailyLimitRequest:
+      type: object
+      required: [dailyLimit]
+      properties:
+        dailyLimit:
+          type: number
+          minimum: 0
+          example: 75000.0000
+
+    AccountResponse:
+      type: object
+      required: [id, accountNumber, ownerUserId, type, currency, status, balance, dailyLimit, createdAt, updatedAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        accountNumber:
+          type: string
+          example: LC-CHK-137564819425
+        ownerUserId:
+          type: integer
+          format: int64
+        type:
+          $ref: "#/components/schemas/AccountType"
+        currency:
+          type: string
+          example: INR
+        status:
+          $ref: "#/components/schemas/AccountStatus"
+        balance:
+          type: number
+          example: 4000.0000
+        dailyLimit:
+          type: number
+          example: 50000.0000
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    DepositRequest:
+      type: object
+      required: [accountId, amount]
+      properties:
+        accountId:
+          type: integer
+          format: int64
+          example: 5
+        amount:
+          type: number
+          exclusiveMinimum: 0
+          example: 5000.00
+        description:
+          type: string
+          maxLength: 255
+          example: Branch cash deposit
+
+    WithdrawalRequest:
+      type: object
+      required: [accountId, amount]
+      properties:
+        accountId:
+          type: integer
+          format: int64
+          example: 5
+        amount:
+          type: number
+          exclusiveMinimum: 0
+          example: 500.00
+        description:
+          type: string
+          maxLength: 255
+          example: ATM withdrawal
+
+    TransferRequest:
+      type: object
+      required: [sourceAccountId, destinationAccountId, amount]
+      properties:
+        sourceAccountId:
+          type: integer
+          format: int64
+          example: 5
+        destinationAccountId:
+          type: integer
+          format: int64
+          example: 6
+        amount:
+          type: number
+          exclusiveMinimum: 0
+          example: 1250.50
+        description:
+          type: string
+          maxLength: 255
+          example: Peer transfer
+
+    ReversalRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: Customer dispute verified
+
+    LedgerEntryResponse:
+      type: object
+      required: [id, accountId, accountNumber, direction, amount, currency, createdAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        accountId:
+          type: integer
+          format: int64
+        accountNumber:
+          type: string
+        direction:
+          $ref: "#/components/schemas/EntryDirection"
+        amount:
+          type: number
+        currency:
+          type: string
+          example: INR
+        createdAt:
+          type: string
+          format: date-time
+
+    TransactionResponse:
+      type: object
+      required: [id, referenceId, type, initiatedByUserId, createdAt, entries]
+      properties:
+        id:
+          type: integer
+          format: int64
+        referenceId:
+          type: string
+          example: TXN-TRF-47AC387A03CB407D
+        type:
+          $ref: "#/components/schemas/TransactionType"
+        reversesTransactionId:
+          type: [integer, "null"]
+          format: int64
+        initiatedByUserId:
+          type: integer
+          format: int64
+        description:
+          type: [string, "null"]
+        createdAt:
+          type: string
+          format: date-time
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/LedgerEntryResponse"
+
+    AccountLedgerEntryResponse:
+      type: object
+      required: [entryId, transactionId, referenceId, transactionType, direction, amount, currency, createdAt]
+      properties:
+        entryId:
+          type: integer
+          format: int64
+        transactionId:
+          type: integer
+          format: int64
+        referenceId:
+          type: string
+        transactionType:
+          $ref: "#/components/schemas/TransactionType"
+        direction:
+          $ref: "#/components/schemas/EntryDirection"
+        amount:
+          type: number
+        currency:
+          type: string
+        description:
+          type: [string, "null"]
+        createdAt:
+          type: string
+          format: date-time
+
+    PagedLedgerEntriesResponse:
+      type: object
+      required: [content, page, size, totalElements, totalPages, last]
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccountLedgerEntryResponse"
+        page:
+          type: integer
+        size:
+          type: integer
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+        last:
+          type: boolean
+
+    AccountDiscrepancyResponse:
+      type: object
+      required: [accountId, accountNumber, accountType, storedBalance, ledgerComputedBalance, discrepancy]
+      properties:
+        accountId:
+          type: integer
+          format: int64
+        accountNumber:
+          type: string
+        accountType:
+          $ref: "#/components/schemas/AccountType"
+        storedBalance:
+          type: number
+        ledgerComputedBalance:
+          type: number
+        discrepancy:
+          type: number
+
+    ReconciliationReportResponse:
+      type: object
+      required:
+        - balanced
+        - checkedAt
+        - currency
+        - totalAccountsChecked
+        - totalTransactions
+        - totalLedgerEntries
+        - globalLedgerSignedSum
+        - globalAccountsBalanceSum
+        - globalLedgerZeroSum
+        - globalAccountsZeroSum
+        - discrepancies
+      properties:
+        balanced:
+          type: boolean
+        checkedAt:
+          type: string
+          format: date-time
+        currency:
+          type: string
+          example: INR
+        totalAccountsChecked:
+          type: integer
+          format: int64
+        totalTransactions:
+          type: integer
+          format: int64
+        totalLedgerEntries:
+          type: integer
+          format: int64
+        globalLedgerSignedSum:
+          type: number
+        globalAccountsBalanceSum:
+          type: number
+        globalLedgerZeroSum:
+          type: boolean
+        globalAccountsZeroSum:
+          type: boolean
+        discrepancies:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccountDiscrepancyResponse"
+
+paths:
+  /actuator/health:
+    get:
+      tags: [Health]
+      summary: Application health probe
+      responses:
+        "200":
+          description: Service is UP
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: UP
+
+  /api/v1/auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new CUSTOMER account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: User registered and refresh cookie issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "409":
+          description: Email or username already exists
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Authenticate user and issue JWT + HttpOnly refresh cookie
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Authenticated successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "401":
+          description: Invalid credentials
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+
+  /api/v1/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Rotate HttpOnly refresh token cookie and issue a fresh JWT access token
+      security:
+        - RefreshCookie: []
+      responses:
+        "200":
+          description: New access token issued and refresh cookie rotated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "401":
+          description: Missing, expired, or revoked refresh token
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke current refresh token and clear cookie
+      security:
+        - RefreshCookie: []
+      responses:
+        "204":
+          description: Logged out cleanly
+
+  /api/v1/users/me:
+    get:
+      tags: [User Profile]
+      summary: Get authenticated user profile
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Profile details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfileResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+    patch:
+      tags: [User Profile]
+      summary: Update authenticated user's fullName and/or email
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProfileRequest"
+      responses:
+        "200":
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfileResponse"
+        "409":
+          description: Email already in use
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+
+  /api/v1/accounts:
+    post:
+      tags: [Accounts]
+      summary: Open a new CHECKING or SAVINGS account in INR
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAccountRequest"
+      responses:
+        "201":
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountResponse"
+    get:
+      tags: [Accounts]
+      summary: List all accounts owned by the authenticated user
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: List of owned accounts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AccountResponse"
+
+  /api/v1/accounts/{accountId}:
+    get:
+      tags: [Accounts]
+      summary: Fetch single account details (owner or ADMIN)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Account found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountResponse"
+        "404":
+          description: Account not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+
+  /api/v1/accounts/{accountId}/close:
+    post:
+      tags: [Accounts]
+      summary: Close a zero-balance ACTIVE account
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Account closed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountResponse"
+        "422":
+          description: Account has non-zero balance or cannot be closed
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+
+  /api/v1/accounts/{accountId}/ledger-entries:
+    get:
+      tags: [Ledger]
+      summary: Paginated append-only ledger statement for an account
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Paginated ledger entries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PagedLedgerEntriesResponse"
+
+  /api/v1/deposits:
+    post:
+      tags: [Ledger]
+      summary: Post an atomic cash deposit from SYSTEM_CASH (ADMIN only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DepositRequest"
+      responses:
+        "201":
+          description: Deposit posted (or replayed with Idempotency-Replayed header)
+          headers:
+            Idempotency-Replayed:
+              description: '"true" when response was served from an existing idempotency record.'
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionResponse"
+        "403":
+          description: Admin role required
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "409":
+          description: Idempotency key reused with a different request payload
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+
+  /api/v1/withdrawals:
+    post:
+      tags: [Ledger]
+      summary: Withdraw funds to SYSTEM_CASH respecting balance and daily limit
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WithdrawalRequest"
+      responses:
+        "201":
+          description: Withdrawal posted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionResponse"
+        "422":
+          description: Insufficient funds, frozen/closed account, or daily limit exceeded
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+
+  /api/v1/transfers:
+    post:
+      tags: [Ledger]
+      summary: Atomic double-entry transfer between two accounts (sorted pessimistic locks)
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransferRequest"
+      responses:
+        "201":
+          description: Transfer posted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionResponse"
+        "422":
+          description: Business rule violation (insufficient balance, frozen/closed, or daily limit)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+
+  /api/v1/transactions/{transactionId}:
+    get:
+      tags: [Ledger]
+      summary: Get transaction details and its balanced ledger entries
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: transactionId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Transaction details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionResponse"
+        "404":
+          description: Transaction not found or not accessible
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+
+  /api/v1/admin/accounts:
+    get:
+      tags: [Admin Accounts]
+      summary: List all customer accounts with optional status filter (ADMIN only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/AccountStatus"
+      responses:
+        "200":
+          description: Customer account list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AccountResponse"
+
+  /api/v1/admin/accounts/{accountId}/freeze:
+    post:
+      tags: [Admin Accounts]
+      summary: Freeze an ACTIVE customer account (ADMIN only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Account frozen
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountResponse"
+
+  /api/v1/admin/accounts/{accountId}/unfreeze:
+    post:
+      tags: [Admin Accounts]
+      summary: Unfreeze a FROZEN customer account (ADMIN only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Account unfrozen
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountResponse"
+
+  /api/v1/admin/accounts/{accountId}/daily-limit:
+    patch:
+      tags: [Admin Accounts]
+      summary: Update a customer account's daily outbound limit (ADMIN only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateDailyLimitRequest"
+      responses:
+        "200":
+          description: Daily limit updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountResponse"
+
+  /api/v1/admin/transactions/{transactionId}/reverse:
+    post:
+      tags: [Admin Ledger]
+      summary: Post compensating reversal entries for a non-reversal transaction (ADMIN only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: transactionId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReversalRequest"
+      responses:
+        "201":
+          description: Reversal posted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionResponse"
+        "409":
+          description: Transaction has already been reversed
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+
+  /api/v1/admin/ledger/reconciliation:
+    get:
+      tags: [Admin Ledger]
+      summary: Run live global zero-sum and per-account ledger reconciliation audit (ADMIN only)
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Reconciliation audit report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReconciliationReportResponse"

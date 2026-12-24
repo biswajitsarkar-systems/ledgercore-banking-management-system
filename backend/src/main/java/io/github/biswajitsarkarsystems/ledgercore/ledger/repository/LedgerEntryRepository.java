@@ -78,6 +78,40 @@ public interface LedgerEntryRepository extends JpaRepository<LedgerEntry, Long> 
             @Param("windowEnd") Instant windowEnd);
 
     @Query("""
+            SELECT e.account.id AS accountId,
+                   COALESCE(SUM(e.amount), 0) AS totalAmount
+            FROM LedgerEntry e
+            JOIN e.transaction t
+            WHERE e.account.id IN :accountIds
+              AND e.direction = :direction
+              AND t.type IN :types
+              AND e.createdAt >= :windowStart
+              AND e.createdAt < :windowEnd
+            GROUP BY e.account.id
+            """)
+    List<AccountAmountSum> sumAmountByAccountIdsAndDirectionAndTypesInWindow(
+            @Param("accountIds") Collection<Long> accountIds,
+            @Param("direction") EntryDirection direction,
+            @Param("types") Collection<TransactionType> types,
+            @Param("windowStart") Instant windowStart,
+            @Param("windowEnd") Instant windowEnd);
+
+    @Query("""
+            SELECT e.direction AS direction,
+                   e.amount AS amount,
+                   e.createdAt AS createdAt
+            FROM LedgerEntry e
+            WHERE e.account.id IN :accountIds
+              AND e.createdAt >= :windowStart
+              AND e.createdAt < :windowEnd
+            ORDER BY e.createdAt ASC
+            """)
+    List<CashflowEntryProjection> findCashflowEntriesByAccountIdsInWindow(
+            @Param("accountIds") Collection<Long> accountIds,
+            @Param("windowStart") Instant windowStart,
+            @Param("windowEnd") Instant windowEnd);
+
+    @Query("""
             SELECT SUM(CASE WHEN e.direction = :creditDirection THEN e.amount ELSE -e.amount END)
             FROM LedgerEntry e
             """)
@@ -105,5 +139,19 @@ public interface LedgerEntryRepository extends JpaRepository<LedgerEntry, Long> 
         Long getAccountId();
 
         BigDecimal getNetBalance();
+    }
+
+    interface AccountAmountSum {
+        Long getAccountId();
+
+        BigDecimal getTotalAmount();
+    }
+
+    interface CashflowEntryProjection {
+        EntryDirection getDirection();
+
+        BigDecimal getAmount();
+
+        Instant getCreatedAt();
     }
 }

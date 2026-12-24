@@ -1,788 +1,711 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { FormEvent } from "react";
-import { ApiError, api } from "../api/httpClient";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+    AlertCircle,
+    CheckCircle2,
+    ChevronLeft,
+    ChevronRight,
+    Eye,
+    Landmark,
+    Loader2,
+    Lock,
+    RefreshCw,
+    RotateCcw,
+    Search,
+    SlidersHorizontal,
+    Unlock,
+    Users,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ledgerApi, parseApiError } from "@/api/axiosClient";
+import { AdminDepositCard } from "@/components/admin/AdminDepositCard";
+import { CashflowChartCard } from "@/components/admin/CashflowChartCard";
+import { ReconciliationCard } from "@/components/admin/ReconciliationCard";
+import { ReversalModal } from "@/components/admin/ReversalModal";
+import { LedgerDrawer } from "@/components/customer/LedgerDrawer";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import {
+    formatInr,
+    nonNegativeMoneySchema,
+    sumMoneyStrings,
+    toApiMoneyString,
+} from "@/lib/money";
 import type {
-    Account,
+    AccountDto,
     AccountStatus,
-    PagedLedgerEntries,
-    ReconciliationReport,
-} from "../types/api";
-import { formatDateTime, formatInr } from "../utils/format";
-
-type StatusFilter = "ALL" | AccountStatus;
-const LEDGER_PAGE_SIZE = 10;
+    TransactionDto,
+    TransactionType,
+} from "@/types/ledger";
 
 export function AdminWorkspace() {
-    // Accounts state
-    const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
-    const [accounts, setAccounts] = useState<Account[]>([]);
-    const [loadingAccounts, setLoadingAccounts] = useState(true);
+    const queryClient = useQueryClient();
 
-    // Reconciliation audit state
-    const [auditReport, setAuditReport] = useState<ReconciliationReport | null>(null);
-    const [loadingAudit, setLoadingAudit] = useState(true);
+    const [days, setDays] = useState<number>(7);
+    const [accountStatusFilter, setAccountStatusFilter] = useState<AccountStatus | "">("");
+    const [limitDrafts, setLimitDrafts] = useState<Record<number, string>>({});
+    const [limitErrors, setLimitErrors] = useState<Record<number, string>>({});
 
-    // Shared feedback banners
-    const [bannerError, setBannerError] = useState<string | null>(null);
-    const [bannerSuccess, setBannerSuccess] = useState<string | null>(null);
+    const [txSearchInput, setTxSearchInput] = useState("");
+    const [txDebouncedQuery, setTxDebouncedQuery] = useState("");
+    const [txTypeFilter, setTxTypeFilter] = useState<TransactionType | "">("");
+    const [txPage, setTxPage] = useState(0);
 
-    // Cash Deposit form state
-    const [depositAccountId, setDepositAccountId] = useState("");
-    const [depositAmount, setDepositAmount] = useState("");
-    const [depositDescription, setDepositDescription] = useState("");
-    const [submittingDeposit, setSubmittingDeposit] = useState(false);
+    const [inspectedTx, setInspectedTx] = useState<TransactionDto | null>(null);
+    const [reversalTarget, setReversalTarget] = useState<TransactionDto | null>(null);
+    const [feedback, setFeedback] = useState<string | null>(null);
+    const [actionError, setActionError] = useState<string | null>(null);
 
-    // Transaction Reversal form state
-    const [reverseTxId, setReverseTxId] = useState("");
-    const [reverseReason, setReverseReason] = useState("");
-    const [submittingReversal, setSubmittingReversal] = useState(false);
+    useEffect(() => {
+        const timer = window.setTimeout(() => {
+            setTxDebouncedQuery(txSearchInput.trim());
+            setTxPage(0);
+        }, 300);
+        return () => window.clearTimeout(timer);
+    }, [txSearchInput]);
 
-    // Row-level account controls state
-    const [busyAccountId, setBusyAccountId] = useState<number | null>(null);
-    const [editingLimitId, setEditingLimitId] = useState<number | null>(null);
-    const [editingLimitValue, setEditingLimitValue] = useState("");
+    const accountsQuery = useQuery({
+        queryKey: ["admin-accounts", accountStatusFilter || "ALL"],
+        queryFn: () =>
+            ledgerApi.listAdminAccounts(accountStatusFilter ? accountStatusFilter : undefined),
+    });
 
-    // Admin account ledger inspector state
-    const [inspectedAccountId, setInspectedAccountId] = useState<number | null>(null);
-    const [ledgerPage, setLedgerPage] = useState<PagedLedgerEntries | null>(null);
-    const [ledgerPageNum, setLedgerPageNum] = useState(0);
-    const [loadingLedger, setLoadingLedger] = useState(false);
+    const allAccountsQuery = useQuery({
+        queryKey: ["admin-accounts", "ALL"],
+        queryFn: () => ledgerApi.listAdminAccounts(),
+    });
 
-    const activeAccounts = useMemo(
-        () => accounts.filter((acc) => acc.status === "ACTIVE"),
-        [accounts]
+    const statsQuery = useQuery({
+        queryKey: ["dashboard-stats", "admin", days],
+        queryFn: () => ledgerApi.getDashboardStats({ days, allAccounts: true }),
+    });
+
+    const txQueryParams = useMemo(
+        () => ({
+            q: txDebouncedQuery || undefined,
+            type: txTypeFilter || undefined,
+            page: txPage,
+            size: 10,
+            sortBy: "createdAt" as const,
+            sortDir: "desc" as const,
+        }),
+        [txDebouncedQuery, txTypeFilter, txPage]
     );
 
-    const inspectedAccount = useMemo(
-        () => accounts.find((acc) => acc.id === inspectedAccountId) ?? null,
-        [accounts, inspectedAccountId]
-    );
+    const transactionsQuery = useQuery({
+        queryKey: ["admin-transactions", txQueryParams],
+        queryFn: () => ledgerApi.searchTransactions(txQueryParams),
+    });
 
-    const loadAccounts = useCallback(async (filter: StatusFilter) => {
-        setLoadingAccounts(true);
-        try {
-            const list = await api.admin.listAccounts(filter === "ALL" ? undefined : filter);
-            setAccounts(list);
-        } catch (err) {
-            setBannerError(err instanceof ApiError ? err.message : "Failed to load customer accounts.");
-        } finally {
-            setLoadingAccounts(false);
-        }
-    }, []);
+    const invalidateAdminQueries = async () => {
+        await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["admin-accounts"] }),
+            queryClient.invalidateQueries({ queryKey: ["admin-reconciliation"] }),
+            queryClient.invalidateQueries({ queryKey: ["admin-transactions"] }),
+            queryClient.invalidateQueries({ queryKey: ["dashboard-stats"] }),
+            queryClient.invalidateQueries({ queryKey: ["my-accounts"] }),
+            queryClient.invalidateQueries({ queryKey: ["transactions"] }),
+        ]);
+    };
 
-    const loadReconciliation = useCallback(async () => {
-        setLoadingAudit(true);
-        try {
-            const report = await api.admin.reconcileLedger();
-            setAuditReport(report);
-        } catch (err) {
-            setBannerError(err instanceof ApiError ? err.message : "Failed to run ledger reconciliation.");
-        } finally {
-            setLoadingAudit(false);
-        }
-    }, []);
+    const statusMutation = useMutation({
+        mutationFn: ({ accountId, status }: { accountId: number; status: AccountStatus }) =>
+            ledgerApi.updateAccountStatus(accountId, status),
+        onSuccess: async (updated) => {
+            setActionError(null);
+            setFeedback(
+                `Account #${updated.id} (${updated.accountNumber}) status updated to ${updated.status}.`
+            );
+            await invalidateAdminQueries();
+        },
+        onError: (err) => {
+            setFeedback(null);
+            setActionError(parseApiError(err).message);
+        },
+    });
 
-    const loadInspectedLedger = useCallback(async (accountId: number, page: number) => {
-        setLoadingLedger(true);
-        try {
-            const data = await api.accounts.ledgerEntries(accountId, page, LEDGER_PAGE_SIZE);
-            setLedgerPage(data);
-        } catch (err) {
-            setBannerError(err instanceof ApiError ? err.message : "Failed to load account ledger.");
-        } finally {
-            setLoadingLedger(false);
-        }
-    }, []);
-
-    useEffect(() => {
-        void loadAccounts(statusFilter);
-    }, [statusFilter, loadAccounts]);
-
-    useEffect(() => {
-        void loadReconciliation();
-    }, [loadReconciliation]);
-
-    useEffect(() => {
-        if (inspectedAccountId !== null) {
-            void loadInspectedLedger(inspectedAccountId, ledgerPageNum);
-        } else {
-            setLedgerPage(null);
-        }
-    }, [inspectedAccountId, ledgerPageNum, loadInspectedLedger]);
-
-    function clearBanners() {
-        setBannerError(null);
-        setBannerSuccess(null);
-    }
-
-    async function handleDepositSubmit(event: FormEvent<HTMLFormElement>) {
-        event.preventDefault();
-        clearBanners();
-
-        const targetId = Number(depositAccountId);
-        const amount = Number(depositAmount);
-
-        if (!Number.isInteger(targetId) || targetId <= 0) {
-            setBannerError("Enter a valid numeric target Account ID.");
-            return;
-        }
-        if (!Number.isFinite(amount) || amount <= 0) {
-            setBannerError("Deposit amount must be greater than 0 INR.");
-            return;
-        }
-
-        setSubmittingDeposit(true);
-        try {
-            const res = await api.ledger.deposit({
-                accountId: targetId,
-                amount,
-                description: depositDescription.trim() || undefined,
+    const dailyLimitMutation = useMutation({
+        mutationFn: ({ accountId, dailyLimit }: { accountId: number; dailyLimit: string }) =>
+            ledgerApi.updateAdminDailyLimit(accountId, dailyLimit),
+        onSuccess: async (updated) => {
+            setActionError(null);
+            setLimitErrors((prev) => {
+                const copy = { ...prev };
+                delete copy[updated.id];
+                return copy;
             });
-            setBannerSuccess(
-                `Cash deposit ${res.data.referenceId} completed: credited ${formatInr(amount)} to Account #${targetId}.`
+            setLimitDrafts((prev) => {
+                const copy = { ...prev };
+                delete copy[updated.id];
+                return copy;
+            });
+            setFeedback(
+                `Updated daily limit for Account #${updated.id} to ${formatInr(updated.dailyLimit)}.`
             );
-            setDepositAmount("");
-            setDepositDescription("");
-            await Promise.all([loadAccounts(statusFilter), loadReconciliation()]);
-            if (inspectedAccountId === targetId) {
-                setLedgerPageNum(0);
-                await loadInspectedLedger(targetId, 0);
+            await invalidateAdminQueries();
+        },
+        onError: (err) => {
+            setFeedback(null);
+            setActionError(parseApiError(err).message);
+        },
+    });
+
+    const allCustomerAccounts = useMemo(
+        () => allAccountsQuery.data ?? [],
+        [allAccountsQuery.data]
+    );
+    const filteredAccounts = useMemo(
+        () => accountsQuery.data ?? [],
+        [accountsQuery.data]
+    );
+
+    const totalCustomerDeposits = useMemo(
+        () => sumMoneyStrings(allCustomerAccounts.map((acc) => acc.balance)),
+        [allCustomerAccounts]
+    );
+
+    const activeCount = useMemo(
+        () => allCustomerAccounts.filter((acc) => acc.status === "ACTIVE").length,
+        [allCustomerAccounts]
+    );
+
+    const frozenCount = useMemo(
+        () => allCustomerAccounts.filter((acc) => acc.status === "FROZEN").length,
+        [allCustomerAccounts]
+    );
+
+    const reversedTxIds = useMemo(() => {
+        const ids = new Set<number>();
+        for (const tx of transactionsQuery.data?.content ?? []) {
+            if (tx.reversesTransactionId !== null) {
+                ids.add(tx.reversesTransactionId);
             }
-        } catch (err) {
-            if (err instanceof ApiError) {
-                const firstField = Object.values(err.fieldErrors)[0];
-                setBannerError(firstField ? `${err.message} (${firstField})` : err.message);
-            } else {
-                setBannerError("Deposit request failed.");
-            }
-        } finally {
-            setSubmittingDeposit(false);
         }
-    }
+        return ids;
+    }, [transactionsQuery.data]);
 
-    async function handleReversalSubmit(event: FormEvent<HTMLFormElement>) {
-        event.preventDefault();
-        clearBanners();
-
-        const txId = Number(reverseTxId);
-        const reason = reverseReason.trim();
-
-        if (!Number.isInteger(txId) || txId <= 0) {
-            setBannerError("Enter a valid numeric Transaction ID to reverse.");
-            return;
-        }
-        if (!reason) {
-            setBannerError("Reversal reason is required.");
-            return;
-        }
-
-        setSubmittingReversal(true);
-        try {
-            const res = await api.admin.reverseTransaction(txId, { reason });
-            setBannerSuccess(
-                `Reversal ${res.data.referenceId} posted for Transaction #${txId}. Compensating entries balanced.`
-            );
-            setReverseTxId("");
-            setReverseReason("");
-            await Promise.all([loadAccounts(statusFilter), loadReconciliation()]);
-            if (inspectedAccountId !== null) {
-                setLedgerPageNum(0);
-                await loadInspectedLedger(inspectedAccountId, 0);
-            }
-        } catch (err) {
-            if (err instanceof ApiError) {
-                const firstField = Object.values(err.fieldErrors)[0];
-                setBannerError(firstField ? `${err.message} (${firstField})` : err.message);
-            } else {
-                setBannerError("Reversal request failed.");
-            }
-        } finally {
-            setSubmittingReversal(false);
-        }
-    }
-
-    async function handleFreezeToggle(account: Account) {
-        clearBanners();
-        setBusyAccountId(account.id);
-        try {
-            const updated =
-                account.status === "ACTIVE"
-                    ? await api.admin.freezeAccount(account.id)
-                    : await api.admin.unfreezeAccount(account.id);
-            setBannerSuccess(
-                `Account ${updated.accountNumber} (#${updated.id}) status updated to ${updated.status}.`
-            );
-            await loadAccounts(statusFilter);
-        } catch (err) {
-            setBannerError(err instanceof ApiError ? err.message : "Failed to update account status.");
-        } finally {
-            setBusyAccountId(null);
-        }
-    }
-
-    function startEditingLimit(account: Account) {
-        setEditingLimitId(account.id);
-        setEditingLimitValue(String(account.dailyLimit));
-    }
-
-    async function handleSaveDailyLimit(accountId: number) {
-        clearBanners();
-        const parsedLimit = Number(editingLimitValue);
-        if (!Number.isFinite(parsedLimit) || parsedLimit < 0) {
-            setBannerError("Daily limit must be 0 or greater.");
+    const handleSaveDailyLimit = (acc: AccountDto) => {
+        const raw = (limitDrafts[acc.id] ?? acc.dailyLimit).trim();
+        const parsed = nonNegativeMoneySchema.safeParse(raw);
+        if (!parsed.success) {
+            setLimitErrors((prev) => ({
+                ...prev,
+                [acc.id]: parsed.error.issues[0]?.message ?? "Invalid daily limit",
+            }));
             return;
         }
 
-        setBusyAccountId(accountId);
-        try {
-            const updated = await api.admin.updateDailyLimit(accountId, parsedLimit);
-            setBannerSuccess(
-                `Daily limit for ${updated.accountNumber} updated to ${formatInr(updated.dailyLimit)}.`
-            );
-            setEditingLimitId(null);
-            await loadAccounts(statusFilter);
-        } catch (err) {
-            setBannerError(err instanceof ApiError ? err.message : "Failed to update daily limit.");
-        } finally {
-            setBusyAccountId(null);
-        }
-    }
+        setLimitErrors((prev) => {
+            const copy = { ...prev };
+            delete copy[acc.id];
+            return copy;
+        });
 
-    function handleInspectAccount(accountId: number) {
-        setInspectedAccountId(accountId);
-        setLedgerPageNum(0);
-    }
-
-    function handlePrefillReversal(transactionId: number) {
-        setReverseTxId(String(transactionId));
-        setReverseReason("Admin reversal - customer dispute");
-        window.scrollTo({ top: 0, behavior: "smooth" });
-    }
+        dailyLimitMutation.mutate({
+            accountId: acc.id,
+            dailyLimit: toApiMoneyString(parsed.data),
+        });
+    };
 
     return (
-        <div className="workspace-stack">
-            {/* Live Reconciliation Audit Panel */}
-            <section className="panel">
-                <div className="panel-header">
-                    <div>
-                        <h3>Live Ledger Reconciliation Audit</h3>
-                        <p className="muted">
-                            Verifies global double-entry zero-sum and matches every stored account balance against its
-                            append-only ledger journal
-                        </p>
-                    </div>
-                    <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        disabled={loadingAudit}
-                        onClick={() => void loadReconciliation()}
-                    >
-                        {loadingAudit ? "Auditing..." : "Run Audit Now"}
-                    </button>
-                </div>
+        <div className="space-y-6">
+            <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <Card>
+                    <CardHeader className="pb-2">
+                        <CardDescription className="flex items-center gap-1.5">
+                            <Landmark className="h-3.5 w-3.5 text-primary" />
+                            Total Customer Balances
+                        </CardDescription>
+                        <CardTitle className="text-2xl font-mono">
+                            {formatInr(totalCustomerDeposits)}
+                        </CardTitle>
+                    </CardHeader>
+                    <CardContent className="text-xs text-muted-foreground">
+                        Excluding SYSTEM_CASH settlement ledger
+                    </CardContent>
+                </Card>
 
-                {auditReport ? (
-                    <>
-                        <div
-                            className={
-                                auditReport.balanced
-                                    ? "audit-banner audit-banner-ok"
-                                    : "audit-banner audit-banner-fail"
-                            }
-                        >
-                            <div>
-                                <strong>
-                                    {auditReport.balanced
-                                        ? "LEDGER BALANCED — ZERO DISCREPANCIES"
-                                        : `RECONCILIATION ALERT — ${auditReport.discrepancies.length} DISCREPANCY FOUND`}
-                                </strong>
-                                <div className="muted">
-                                    Checked at {formatDateTime(auditReport.checkedAt)} ({auditReport.currency})
-                                </div>
-                            </div>
-                            <span
-                                className={auditReport.balanced ? "badge badge-active" : "badge badge-closed"}
-                            >
-                                {auditReport.balanced ? "BALANCED" : "UNBALANCED"}
-                            </span>
-                        </div>
+                <Card>
+                    <CardHeader className="pb-2">
+                        <CardDescription className="flex items-center gap-1.5">
+                            <Users className="h-3.5 w-3.5 text-emerald-400" />
+                            Active Customer Accounts
+                        </CardDescription>
+                        <CardTitle className="text-2xl font-mono">{activeCount}</CardTitle>
+                    </CardHeader>
+                    <CardContent className="text-xs text-muted-foreground">
+                        Out of {allCustomerAccounts.length} customer account(s)
+                    </CardContent>
+                </Card>
 
-                        <div className="kpi-grid" style={{ marginTop: 14 }}>
-                            <div className="kpi-card">
-                                <span className="muted">Global Ledger Net Sum</span>
-                                <strong className="kpi-value mono">
-                                    {formatInr(auditReport.globalLedgerSignedSum)}
-                                </strong>
-                                <span className="muted">
-                                    Zero-Sum Check: {auditReport.globalLedgerZeroSum ? "PASS" : "FAIL"}
-                                </span>
-                            </div>
+                <Card>
+                    <CardHeader className="pb-2">
+                        <CardDescription className="flex items-center gap-1.5">
+                            <Lock className="h-3.5 w-3.5 text-amber-400" />
+                            Frozen Accounts
+                        </CardDescription>
+                        <CardTitle className="text-2xl font-mono text-amber-300">{frozenCount}</CardTitle>
+                    </CardHeader>
+                    <CardContent className="text-xs text-muted-foreground">
+                        Blocked from debits/credits (reversals still permitted)
+                    </CardContent>
+                </Card>
 
-                            <div className="kpi-card">
-                                <span className="muted">Global Accounts Balance Sum</span>
-                                <strong className="kpi-value mono">
-                                    {formatInr(auditReport.globalAccountsBalanceSum)}
-                                </strong>
-                                <span className="muted">
-                                    Includes SYSTEM_CASH: {auditReport.globalAccountsZeroSum ? "PASS" : "FAIL"}
-                                </span>
-                            </div>
-
-                            <div className="kpi-card">
-                                <span className="muted">Audited Volume</span>
-                                <strong className="kpi-value">
-                                    {auditReport.totalTransactions} Tx / {auditReport.totalLedgerEntries} Entries
-                                </strong>
-                                <span className="muted">
-                                    {auditReport.totalAccountsChecked} account(s) verified
-                                </span>
-                            </div>
-                        </div>
-
-                        {auditReport.discrepancies.length > 0 && (
-                            <div className="table-wrap" style={{ marginTop: 16 }}>
-                                <table className="data-table">
-                                    <thead>
-                                        <tr>
-                                            <th>Account</th>
-                                            <th>Type</th>
-                                            <th className="num-col">Stored Balance</th>
-                                            <th className="num-col">Ledger Sum</th>
-                                            <th className="num-col">Discrepancy</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {auditReport.discrepancies.map((item) => (
-                                            <tr key={item.accountId}>
-                                                <td className="mono">
-                                                    #{item.accountId} ({item.accountNumber})
-                                                </td>
-                                                <td>{item.accountType}</td>
-                                                <td className="num-col mono">{formatInr(item.storedBalance)}</td>
-                                                <td className="num-col mono">{formatInr(item.ledgerComputedBalance)}</td>
-                                                <td className="num-col mono amount-debit">
-                                                    {formatInr(item.discrepancy)}
-                                                </td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </div>
-                        )}
-                    </>
-                ) : (
-                    <p className="muted">Running initial ledger audit...</p>
-                )}
+                <Card>
+                    <CardHeader className="pb-2">
+                        <CardDescription>Today&apos;s Outbound Volume (IST)</CardDescription>
+                        <CardTitle className="text-2xl font-mono">
+                            {statsQuery.data ? formatInr(statsQuery.data.totalDailyLimitUsed) : "₹0.00"}
+                        </CardTitle>
+                    </CardHeader>
+                    <CardContent className="text-xs text-muted-foreground font-mono">
+                        Cap: {statsQuery.data ? formatInr(statsQuery.data.totalDailyLimit) : "₹0.00"}
+                    </CardContent>
+                </Card>
             </section>
 
-            {bannerError && (
-                <div className="alert alert-error" role="alert">
-                    {bannerError}
-                </div>
-            )}
-            {bannerSuccess && (
-                <div className="alert alert-success" role="status">
-                    {bannerSuccess}
+            {feedback && (
+                <div className="flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-200">
+                    <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
+                    <span>{feedback}</span>
                 </div>
             )}
 
-            {/* Admin Action Forms: Cash Deposit + Transaction Reversal */}
-            <div className="workspace-two-col">
-                {/* Cash Deposit */}
-                <section className="panel">
-                    <div className="panel-header">
+            {actionError && (
+                <div
+                    role="alert"
+                    className="flex items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs text-red-200"
+                >
+                    <AlertCircle className="h-4 w-4 text-red-400 shrink-0" />
+                    <span>{actionError}</span>
+                </div>
+            )}
+
+            <section className="grid gap-6 lg:grid-cols-12 items-start">
+                <div className="lg:col-span-7">
+                    <CashflowChartCard
+                        stats={statsQuery.data}
+                        days={days}
+                        onDaysChange={setDays}
+                        isLoading={statsQuery.isLoading}
+                    />
+                </div>
+                <div className="lg:col-span-5">
+                    <AdminDepositCard
+                        accounts={allCustomerAccounts}
+                        onSuccess={() => void invalidateAdminQueries()}
+                        onInspectTransaction={(tx) => setInspectedTx(tx)}
+                    />
+                </div>
+            </section>
+
+            <ReconciliationCard />
+
+            <Card>
+                <CardHeader className="pb-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
-                            <h3>Cash Deposit (SYSTEM_CASH)</h3>
-                            <p className="muted">
-                                Debits SYSTEM_CASH vault and credits the target customer account atomically
-                            </p>
-                        </div>
-                    </div>
-
-                    <form className="form-stack" onSubmit={handleDepositSubmit}>
-                        <label className="field">
-                            <span>Target Account ID</span>
-                            <input
-                                type="number"
-                                min="1"
-                                step="1"
-                                required
-                                value={depositAccountId}
-                                onChange={(e) => setDepositAccountId(e.target.value)}
-                                placeholder="Enter customer Account ID (e.g. 5)"
-                            />
-                        </label>
-
-                        {activeAccounts.length > 0 && (
-                            <div className="chip-row">
-                                <span className="muted">Quick select active:</span>
-                                {activeAccounts.slice(0, 6).map((acc) => (
-                                    <button
-                                        key={acc.id}
-                                        type="button"
-                                        className="chip-btn"
-                                        onClick={() => setDepositAccountId(String(acc.id))}
-                                    >
-                                        #{acc.id} ({acc.type})
-                                    </button>
-                                ))}
+                            <div className="flex items-center gap-2">
+                                <SlidersHorizontal className="h-4 w-4 text-primary" />
+                                <CardTitle>Customer Accounts Governance</CardTitle>
                             </div>
-                        )}
+                            <CardDescription className="mt-1">
+                                Freeze/unfreeze customer accounts or adjust per-account IST daily outbound limits
+                            </CardDescription>
+                        </div>
 
-                        <label className="field">
-                            <span>Amount (INR)</span>
-                            <input
-                                type="number"
-                                min="0.0001"
-                                step="any"
-                                required
-                                onWheel={(e) => e.currentTarget.blur()}
-                                value={depositAmount}
-                                onChange={(e) => setDepositAmount(e.target.value)}
-                                placeholder="5000.00"
-                            />
-                        </label>
-
-                        <label className="field">
-                            <span>Description (Optional)</span>
-                            <input
-                                type="text"
-                                maxLength={255}
-                                value={depositDescription}
-                                onChange={(e) => setDepositDescription(e.target.value)}
-                                placeholder="Branch cash deposit"
-                            />
-                        </label>
-
-                        <button type="submit" className="btn btn-primary" disabled={submittingDeposit}>
-                            {submittingDeposit ? "Posting Deposit..." : "Post Cash Deposit"}
-                        </button>
-                    </form>
-                </section>
-
-                {/* Transaction Reversal */}
-                <section className="panel">
-                    <div className="panel-header">
-                        <div>
-                            <h3>Reverse Transaction</h3>
-                            <p className="muted">
-                                Posts immutable compensating entries; database UNIQUE constraint blocks double reversals
-                            </p>
+                        <div className="flex items-center gap-2">
+                            <select
+                                aria-label="Filter accounts by status"
+                                className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                                value={accountStatusFilter}
+                                onChange={(e) =>
+                                    setAccountStatusFilter(e.target.value as AccountStatus | "")
+                                }
+                            >
+                                <option value="">All Statuses</option>
+                                <option value="ACTIVE">ACTIVE</option>
+                                <option value="FROZEN">FROZEN</option>
+                                <option value="CLOSED">CLOSED</option>
+                            </select>
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={accountsQuery.isFetching}
+                                onClick={() => void invalidateAdminQueries()}
+                            >
+                                <RefreshCw
+                                    className={`h-3.5 w-3.5 ${accountsQuery.isFetching ? "animate-spin" : ""}`}
+                                />
+                                Refresh
+                            </Button>
                         </div>
                     </div>
+                </CardHeader>
 
-                    <form className="form-stack" onSubmit={handleReversalSubmit}>
-                        <label className="field">
-                            <span>Original Transaction ID</span>
-                            <input
-                                type="number"
-                                min="1"
-                                step="1"
-                                required
-                                value={reverseTxId}
-                                onChange={(e) => setReverseTxId(e.target.value)}
-                                placeholder="Enter Transaction ID (or click Reverse in ledger below)"
-                            />
-                        </label>
-
-                        <label className="field">
-                            <span>Audit Reason</span>
-                            <input
-                                type="text"
-                                required
-                                maxLength={255}
-                                value={reverseReason}
-                                onChange={(e) => setReverseReason(e.target.value)}
-                                placeholder="Customer dispute / duplicate charge"
-                            />
-                        </label>
-
-                        <button type="submit" className="btn btn-danger" disabled={submittingReversal}>
-                            {submittingReversal ? "Reversing..." : "Execute Compensating Reversal"}
-                        </button>
-                    </form>
-                </section>
-            </div>
-
-            {/* All Customer Accounts Table */}
-            <section className="panel">
-                <div className="panel-header">
-                    <div>
-                        <h3>Customer Accounts Directory</h3>
-                        <p className="muted">Freeze/unfreeze accounts, adjust daily limits, or inspect any ledger</p>
-                    </div>
-
-                    <div className="filter-bar">
-                        {(["ALL", "ACTIVE", "FROZEN", "CLOSED"] as StatusFilter[]).map((status) => (
-                            <button
-                                key={status}
-                                type="button"
-                                className={statusFilter === status ? "chip-btn chip-active" : "chip-btn"}
-                                onClick={() => setStatusFilter(status)}
-                            >
-                                {status}
-                            </button>
-                        ))}
-                        <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            disabled={loadingAccounts}
-                            onClick={() => void loadAccounts(statusFilter)}
-                        >
-                            Refresh
-                        </button>
-                    </div>
-                </div>
-
-                {loadingAccounts ? (
-                    <p className="muted">Loading customer accounts...</p>
-                ) : accounts.length === 0 ? (
-                    <div className="empty-box">
-                        <p className="muted">No customer accounts match filter &ldquo;{statusFilter}&rdquo;.</p>
-                    </div>
-                ) : (
-                    <div className="table-wrap">
-                        <table className="data-table">
-                            <thead>
+                <CardContent>
+                    <div className="overflow-x-auto rounded-lg border border-border">
+                        <table className="w-full text-left border-collapse text-xs">
+                            <thead className="bg-secondary/50 text-[11px] uppercase tracking-wider text-muted-foreground">
                                 <tr>
-                                    <th>ID</th>
-                                    <th>Account Number</th>
-                                    <th>Owner</th>
-                                    <th>Type</th>
-                                    <th>Status</th>
-                                    <th className="num-col">Balance</th>
-                                    <th className="num-col">Daily Limit</th>
-                                    <th>Admin Controls</th>
+                                    <th className="px-3.5 py-2.5">Account</th>
+                                    <th className="px-3.5 py-2.5">Owner</th>
+                                    <th className="px-3.5 py-2.5">Status</th>
+                                    <th className="px-3.5 py-2.5">Balance (INR)</th>
+                                    <th className="px-3.5 py-2.5">Daily Limit (INR)</th>
+                                    <th className="px-3.5 py-2.5 text-right">Controls</th>
                                 </tr>
                             </thead>
-                            <tbody>
-                                {accounts.map((acc) => {
-                                    const isBusy = busyAccountId === acc.id;
-                                    const isEditing = editingLimitId === acc.id;
-                                    const badgeClass =
-                                        acc.status === "ACTIVE"
-                                            ? "badge badge-active"
-                                            : acc.status === "FROZEN"
-                                                ? "badge badge-frozen"
-                                                : "badge badge-closed";
+                            <tbody className="divide-y divide-border/70">
+                                {accountsQuery.isLoading ? (
+                                    <tr>
+                                        <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
+                                            <Loader2 className="h-4 w-4 animate-spin inline mr-2" />
+                                            Loading customer accounts...
+                                        </td>
+                                    </tr>
+                                ) : filteredAccounts.length === 0 ? (
+                                    <tr>
+                                        <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
+                                            No customer accounts match the selected filter.
+                                        </td>
+                                    </tr>
+                                ) : (
+                                    filteredAccounts.map((acc) => {
+                                        const statusVariant =
+                                            acc.status === "ACTIVE"
+                                                ? "success"
+                                                : acc.status === "FROZEN"
+                                                    ? "warning"
+                                                    : "destructive";
+                                        const draftValue = limitDrafts[acc.id] ?? acc.dailyLimit;
+                                        const rowError = limitErrors[acc.id];
 
-                                    return (
-                                        <tr key={acc.id}>
-                                            <td className="mono">#{acc.id}</td>
-                                            <td className="mono nowrap">{acc.accountNumber}</td>
-                                            <td className="mono">User #{acc.ownerUserId}</td>
-                                            <td>{acc.type}</td>
-                                            <td>
-                                                <span className={badgeClass}>{acc.status}</span>
-                                            </td>
-                                            <td className="num-col mono">{formatInr(acc.balance)}</td>
-                                            <td className="num-col mono">
-                                                {isEditing ? (
-                                                    <div className="limit-inline-form">
-                                                        <input
-                                                            type="number"
-                                                            min="0"
-                                                            step="any"
-                                                            value={editingLimitValue}
-                                                            onChange={(e) => setEditingLimitValue(e.target.value)}
-                                                            aria-label={`Daily limit for account ${acc.id}`}
-                                                        />
-                                                        <button
-                                                            type="button"
-                                                            className="btn btn-primary btn-xs"
-                                                            disabled={isBusy}
-                                                            onClick={() => void handleSaveDailyLimit(acc.id)}
-                                                        >
-                                                            Save
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            className="btn btn-ghost btn-xs"
-                                                            disabled={isBusy}
-                                                            onClick={() => setEditingLimitId(null)}
-                                                        >
-                                                            Cancel
-                                                        </button>
+                                        return (
+                                            <tr key={acc.id} className="hover:bg-secondary/30 transition-colors">
+                                                <td className="px-3.5 py-3">
+                                                    <div className="font-mono font-semibold text-slate-200">
+                                                        #{acc.id} • {acc.type}
                                                     </div>
-                                                ) : (
-                                                    formatInr(acc.dailyLimit)
-                                                )}
-                                            </td>
-                                            <td>
-                                                <div className="inline-actions">
+                                                    <div className="font-mono text-[11px] text-muted-foreground">
+                                                        {acc.accountNumber}
+                                                    </div>
+                                                </td>
+
+                                                <td className="px-3.5 py-3 font-mono text-muted-foreground">
+                                                    User #{acc.ownerUserId}
+                                                </td>
+
+                                                <td className="px-3.5 py-3">
+                                                    <Badge variant={statusVariant}>{acc.status}</Badge>
+                                                </td>
+
+                                                <td className="px-3.5 py-3 font-mono font-semibold text-foreground whitespace-nowrap">
+                                                    {formatInr(acc.balance)}
+                                                </td>
+
+                                                <td className="px-3.5 py-3">
+                                                    {acc.status === "CLOSED" ? (
+                                                        <span className="font-mono text-muted-foreground">
+                                                            {formatInr(acc.dailyLimit)}
+                                                        </span>
+                                                    ) : (
+                                                        <div className="space-y-1">
+                                                            <div className="flex items-center gap-1.5">
+                                                                <Input
+                                                                    aria-label={`Daily limit for account ${acc.id}`}
+                                                                    className="h-8 w-32 font-mono text-xs"
+                                                                    inputMode="decimal"
+                                                                    value={draftValue}
+                                                                    onChange={(e) =>
+                                                                        setLimitDrafts((prev) => ({
+                                                                            ...prev,
+                                                                            [acc.id]: e.target.value,
+                                                                        }))
+                                                                    }
+                                                                />
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant="secondary"
+                                                                    disabled={dailyLimitMutation.isPending}
+                                                                    onClick={() => handleSaveDailyLimit(acc)}
+                                                                >
+                                                                    Save
+                                                                </Button>
+                                                            </div>
+                                                            {rowError && (
+                                                                <p className="text-[11px] text-red-400">{rowError}</p>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </td>
+
+                                                <td className="px-3.5 py-3 text-right whitespace-nowrap">
                                                     {acc.status === "ACTIVE" && (
-                                                        <button
-                                                            type="button"
-                                                            className="btn btn-warn btn-xs"
-                                                            disabled={isBusy}
-                                                            onClick={() => void handleFreezeToggle(acc)}
+                                                        <Button
+                                                            size="sm"
+                                                            variant="outline"
+                                                            className="text-amber-300 border-amber-500/40 hover:bg-amber-500/15"
+                                                            disabled={statusMutation.isPending}
+                                                            onClick={() =>
+                                                                statusMutation.mutate({
+                                                                    accountId: acc.id,
+                                                                    status: "FROZEN",
+                                                                })
+                                                            }
                                                         >
+                                                            <Lock className="h-3.5 w-3.5" />
                                                             Freeze
-                                                        </button>
+                                                        </Button>
                                                     )}
                                                     {acc.status === "FROZEN" && (
-                                                        <button
-                                                            type="button"
-                                                            className="btn btn-success btn-xs"
-                                                            disabled={isBusy}
-                                                            onClick={() => void handleFreezeToggle(acc)}
+                                                        <Button
+                                                            size="sm"
+                                                            variant="outline"
+                                                            className="text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/15"
+                                                            disabled={statusMutation.isPending}
+                                                            onClick={() =>
+                                                                statusMutation.mutate({
+                                                                    accountId: acc.id,
+                                                                    status: "ACTIVE",
+                                                                })
+                                                            }
                                                         >
+                                                            <Unlock className="h-3.5 w-3.5" />
                                                             Unfreeze
-                                                        </button>
+                                                        </Button>
                                                     )}
-                                                    {acc.status !== "CLOSED" && !isEditing && (
-                                                        <button
-                                                            type="button"
-                                                            className="btn btn-ghost btn-xs"
-                                                            disabled={isBusy}
-                                                            onClick={() => startEditingLimit(acc)}
-                                                        >
-                                                            Edit Limit
-                                                        </button>
+                                                    {acc.status === "CLOSED" && (
+                                                        <span className="text-[11px] text-muted-foreground">Closed</span>
                                                     )}
-                                                    <button
-                                                        type="button"
-                                                        className="btn btn-ghost btn-xs"
-                                                        onClick={() => handleInspectAccount(acc.id)}
-                                                    >
-                                                        Ledger
-                                                    </button>
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
+                                                </td>
+                                            </tr>
+                                        );
+                                    })
+                                )}
                             </tbody>
                         </table>
                     </div>
-                )}
-            </section>
+                </CardContent>
+            </Card>
 
-            {/* Inspected Account Ledger Table */}
-            {inspectedAccountId !== null && (
-                <section className="panel">
-                    <div className="panel-header">
+            <Card>
+                <CardHeader className="pb-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
-                            <h3>
-                                Admin Ledger Inspector{" "}
-                                <span className="muted mono">
-                                    (Account #{inspectedAccountId}
-                                    {inspectedAccount ? ` — ${inspectedAccount.accountNumber}` : ""})
-                                </span>
-                            </h3>
-                            <p className="muted">
-                                Click &ldquo;Reverse&rdquo; on any non-reversal transaction to pre-fill the Reversal form above
-                            </p>
+                            <div className="flex items-center gap-2">
+                                <RotateCcw className="h-4 w-4 text-amber-400" />
+                                <CardTitle>Platform Transactions &amp; Reversal Console</CardTitle>
+                            </div>
+                            <CardDescription className="mt-1">
+                                Inspect any platform ledger transaction or issue a compensating REVERSAL entry
+                            </CardDescription>
                         </div>
-                        <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            onClick={() => setInspectedAccountId(null)}
-                        >
-                            Close Inspector
-                        </button>
-                    </div>
 
-                    {loadingLedger ? (
-                        <p className="muted">Loading ledger entries...</p>
-                    ) : !ledgerPage || ledgerPage.content.length === 0 ? (
-                        <div className="empty-box">
-                            <p className="muted">No ledger entries found for Account #{inspectedAccountId}.</p>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <div className="relative">
+                                <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-2.5" />
+                                <Input
+                                    className="h-8 w-56 pl-8 text-xs"
+                                    placeholder="Search reference, desc, account..."
+                                    value={txSearchInput}
+                                    onChange={(e) => setTxSearchInput(e.target.value)}
+                                />
+                            </div>
+
+                            <select
+                                aria-label="Filter platform transactions by type"
+                                className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                                value={txTypeFilter}
+                                onChange={(e) => {
+                                    setTxTypeFilter(e.target.value as TransactionType | "");
+                                    setTxPage(0);
+                                }}
+                            >
+                                <option value="">All Types</option>
+                                <option value="TRANSFER">TRANSFER</option>
+                                <option value="DEPOSIT">DEPOSIT</option>
+                                <option value="WITHDRAWAL">WITHDRAWAL</option>
+                                <option value="REVERSAL">REVERSAL</option>
+                            </select>
                         </div>
-                    ) : (
-                        <>
-                            <div className="table-wrap">
-                                <table className="data-table">
-                                    <thead>
-                                        <tr>
-                                            <th>Timestamp</th>
-                                            <th>Tx ID</th>
-                                            <th>Reference</th>
-                                            <th>Type</th>
-                                            <th>Direction</th>
-                                            <th className="num-col">Amount (INR)</th>
-                                            <th>Description</th>
-                                            <th>Action</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {ledgerPage.content.map((entry) => (
-                                            <tr key={entry.entryId}>
-                                                <td className="nowrap">{formatDateTime(entry.createdAt)}</td>
-                                                <td className="mono">#{entry.transactionId}</td>
-                                                <td className="mono">{entry.referenceId}</td>
-                                                <td>
-                                                    <span className="badge badge-neutral">{entry.transactionType}</span>
+                    </div>
+                </CardHeader>
+
+                <CardContent className="space-y-4">
+                    {transactionsQuery.error && (
+                        <div
+                            role="alert"
+                            className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-red-200"
+                        >
+                            {parseApiError(transactionsQuery.error).message}
+                        </div>
+                    )}
+
+                    <div className="overflow-x-auto rounded-lg border border-border">
+                        <table className="w-full text-left border-collapse text-xs">
+                            <thead className="bg-secondary/50 text-[11px] uppercase tracking-wider text-muted-foreground">
+                                <tr>
+                                    <th className="px-3.5 py-2.5">Reference</th>
+                                    <th className="px-3.5 py-2.5">Type</th>
+                                    <th className="px-3.5 py-2.5">Amount (INR)</th>
+                                    <th className="px-3.5 py-2.5">Description</th>
+                                    <th className="px-3.5 py-2.5">Timestamp (IST)</th>
+                                    <th className="px-3.5 py-2.5 text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-border/70">
+                                {transactionsQuery.isLoading ? (
+                                    <tr>
+                                        <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
+                                            <Loader2 className="h-4 w-4 animate-spin inline mr-2" />
+                                            Loading platform transactions...
+                                        </td>
+                                    </tr>
+                                ) : (transactionsQuery.data?.content.length ?? 0) === 0 ? (
+                                    <tr>
+                                        <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
+                                            No transactions found.
+                                        </td>
+                                    </tr>
+                                ) : (
+                                    transactionsQuery.data?.content.map((tx) => {
+                                        const amount = tx.entries[0]?.amount ?? "0.0000";
+                                        const variant =
+                                            tx.type === "DEPOSIT"
+                                                ? "success"
+                                                : tx.type === "REVERSAL"
+                                                    ? "warning"
+                                                    : tx.type === "WITHDRAWAL"
+                                                        ? "destructive"
+                                                        : "default";
+                                        const alreadyReversedInPage = reversedTxIds.has(tx.id);
+
+                                        return (
+                                            <tr
+                                                key={tx.id}
+                                                className="hover:bg-secondary/30 transition-colors cursor-pointer"
+                                                onClick={() => setInspectedTx(tx)}
+                                            >
+                                                <td className="px-3.5 py-2.5 font-mono text-slate-200">
+                                                    <div>{tx.referenceId}</div>
+                                                    <div className="text-[11px] text-muted-foreground">
+                                                        #{tx.id}
+                                                        {tx.reversesTransactionId !== null
+                                                            ? ` • rev #${tx.reversesTransactionId}`
+                                                            : ""}
+                                                    </div>
                                                 </td>
-                                                <td>
-                                                    <span
-                                                        className={
-                                                            entry.direction === "CREDIT"
-                                                                ? "badge badge-credit"
-                                                                : "badge badge-debit"
-                                                        }
-                                                    >
-                                                        {entry.direction}
-                                                    </span>
+                                                <td className="px-3.5 py-2.5">
+                                                    <Badge variant={variant}>{tx.type}</Badge>
+                                                </td>
+                                                <td className="px-3.5 py-2.5 font-mono font-semibold text-foreground whitespace-nowrap">
+                                                    {formatInr(amount)}
+                                                </td>
+                                                <td className="px-3.5 py-2.5 text-slate-300 max-w-[220px] truncate">
+                                                    {tx.description || "—"}
+                                                </td>
+                                                <td className="px-3.5 py-2.5 font-mono text-[11px] text-muted-foreground whitespace-nowrap">
+                                                    {new Date(tx.createdAt).toLocaleString("en-IN", {
+                                                        timeZone: "Asia/Kolkata",
+                                                        dateStyle: "short",
+                                                        timeStyle: "short",
+                                                    })}
                                                 </td>
                                                 <td
-                                                    className={
-                                                        entry.direction === "CREDIT"
-                                                            ? "num-col mono amount-credit"
-                                                            : "num-col mono amount-debit"
-                                                    }
+                                                    className="px-3.5 py-2.5 text-right whitespace-nowrap space-x-1.5"
+                                                    onClick={(e) => e.stopPropagation()}
                                                 >
-                                                    {entry.direction === "CREDIT" ? "+" : "-"}
-                                                    {formatInr(entry.amount)}
-                                                </td>
-                                                <td>{entry.description || "—"}</td>
-                                                <td>
-                                                    {entry.transactionType !== "REVERSAL" ? (
-                                                        <button
-                                                            type="button"
-                                                            className="btn btn-danger btn-xs"
-                                                            onClick={() => handlePrefillReversal(entry.transactionId)}
+                                                    <Button
+                                                        size="sm"
+                                                        variant="ghost"
+                                                        onClick={() => setInspectedTx(tx)}
+                                                    >
+                                                        <Eye className="h-3.5 w-3.5" />
+                                                        Legs
+                                                    </Button>
+                                                    {tx.type !== "REVERSAL" && (
+                                                        <Button
+                                                            size="sm"
+                                                            variant="outline"
+                                                            className="text-amber-300 border-amber-500/40 hover:bg-amber-500/15"
+                                                            disabled={alreadyReversedInPage}
+                                                            title={
+                                                                alreadyReversedInPage
+                                                                    ? "Already reversed"
+                                                                    : "Issue compensating reversal"
+                                                            }
+                                                            onClick={() => setReversalTarget(tx)}
                                                         >
-                                                            Reverse
-                                                        </button>
-                                                    ) : (
-                                                        <span className="muted">—</span>
+                                                            <RotateCcw className="h-3.5 w-3.5" />
+                                                            {alreadyReversedInPage ? "Reversed" : "Reverse"}
+                                                        </Button>
                                                     )}
                                                 </td>
                                             </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </div>
+                                        );
+                                    })
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
 
-                            <div className="pagination-bar">
-                                <span className="muted">
-                                    Page {ledgerPage.page + 1} of {Math.max(ledgerPage.totalPages, 1)} (
-                                    {ledgerPage.totalElements} total entries)
-                                </span>
-                                <div className="inline-actions">
-                                    <button
-                                        type="button"
-                                        className="btn btn-ghost btn-sm"
-                                        disabled={ledgerPage.page <= 0 || loadingLedger}
-                                        onClick={() => setLedgerPageNum((prev) => Math.max(prev - 1, 0))}
-                                    >
-                                        Previous
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className="btn btn-ghost btn-sm"
-                                        disabled={ledgerPage.last || loadingLedger}
-                                        onClick={() => setLedgerPageNum((prev) => prev + 1)}
-                                    >
-                                        Next
-                                    </button>
-                                </div>
-                            </div>
-                        </>
-                    )}
-                </section>
-            )}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                        <span>
+                            Page{" "}
+                            <strong className="text-foreground">
+                                {(transactionsQuery.data?.page ?? 0) + 1}
+                            </strong>{" "}
+                            of{" "}
+                            <strong className="text-foreground">
+                                {Math.max(1, transactionsQuery.data?.totalPages ?? 1)}
+                            </strong>{" "}
+                            • {transactionsQuery.data?.totalElements ?? 0} total transaction(s)
+                        </span>
+
+                        <div className="flex items-center gap-2">
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={txPage <= 0 || transactionsQuery.isFetching}
+                                onClick={() => setTxPage((p) => Math.max(0, p - 1))}
+                            >
+                                <ChevronLeft className="h-3.5 w-3.5" />
+                                Prev
+                            </Button>
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={
+                                    !transactionsQuery.data ||
+                                    transactionsQuery.data.last ||
+                                    transactionsQuery.isFetching
+                                }
+                                onClick={() => setTxPage((p) => p + 1)}
+                            >
+                                Next
+                                <ChevronRight className="h-3.5 w-3.5" />
+                            </Button>
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <LedgerDrawer transaction={inspectedTx} onClose={() => setInspectedTx(null)} />
+
+            <ReversalModal
+                transaction={reversalTarget}
+                onClose={() => setReversalTarget(null)}
+                onSuccess={(reversalTx) => {
+                    setReversalTarget(null);
+                    setFeedback(
+                        `Compensating reversal ${reversalTx.referenceId} posted for Transaction #${reversalTx.reversesTransactionId}.`
+                    );
+                    setInspectedTx(reversalTx);
+                    void invalidateAdminQueries();
+                }}
+            />
         </div>
     );
 }

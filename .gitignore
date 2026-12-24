@@ -44,3 +44,7 @@ Desktop.ini
 *.swp
 *.swo
 *.tmp
+# Playwright artifacts
+frontend/test-results/
+frontend/playwright-report/
+

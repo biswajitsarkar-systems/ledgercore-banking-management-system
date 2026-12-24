@@ -1,685 +1,379 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { FormEvent } from "react";
-import { ApiError, api } from "../api/httpClient";
-import type { Account, PagedLedgerEntries } from "../types/api";
-import { formatDateTime, formatInr } from "../utils/format";
-
-type MovementTab = "transfer" | "withdraw";
-const PAGE_SIZE = 10;
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+    AlertCircle,
+    CheckCircle2,
+    CreditCard,
+    Loader2,
+    Plus,
+    RefreshCw,
+    Trash2,
+    Wallet,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ledgerApi, parseApiError } from "@/api/axiosClient";
+import { DailyLimitGauge } from "@/components/customer/DailyLimitGauge";
+import { LedgerDrawer } from "@/components/customer/LedgerDrawer";
+import { MoneyMovementForm } from "@/components/customer/MoneyMovementForm";
+import { TransactionHistoryTable } from "@/components/customer/TransactionHistoryTable";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { formatInr, sumMoneyStrings, toDecimal } from "@/lib/money";
+import type { AccountDto, TransactionDto } from "@/types/ledger";
 
 export function CustomerWorkspace() {
-    const [accounts, setAccounts] = useState<Account[]>([]);
-    const [loadingAccounts, setLoadingAccounts] = useState(true);
-    const [accountsError, setAccountsError] = useState<string | null>(null);
+    const queryClient = useQueryClient();
     const [selectedAccountId, setSelectedAccountId] = useState<number | null>(null);
+    const [inspectedTx, setInspectedTx] = useState<TransactionDto | null>(null);
+    const [showOpenForm, setShowOpenForm] = useState(false);
+    const [newAccountType, setNewAccountType] = useState<"CHECKING" | "SAVINGS">("SAVINGS");
+    const [feedback, setFeedback] = useState<string | null>(null);
+    const [actionError, setActionError] = useState<string | null>(null);
 
-    // Create account state
-    const [showCreateForm, setShowCreateForm] = useState(false);
-    const [newAccountType, setNewAccountType] = useState<"CHECKING" | "SAVINGS">("CHECKING");
-    const [newDailyLimit, setNewDailyLimit] = useState("50000");
-    const [creatingAccount, setCreatingAccount] = useState(false);
-    const [closingAccountId, setClosingAccountId] = useState<number | null>(null);
+    const accountsQuery = useQuery({
+        queryKey: ["my-accounts"],
+        queryFn: ledgerApi.getMyAccounts,
+    });
 
-    // Money movement state
-    const [movementTab, setMovementTab] = useState<MovementTab>("transfer");
-    const [sourceAccountId, setSourceAccountId] = useState<string>("");
-    const [destinationAccountId, setDestinationAccountId] = useState<string>("");
-    const [withdrawAccountId, setWithdrawAccountId] = useState<string>("");
-    const [amountInput, setAmountInput] = useState<string>("");
-    const [descriptionInput, setDescriptionInput] = useState<string>("");
-    const [submittingMove, setSubmittingMove] = useState(false);
+    const statsQuery = useQuery({
+        queryKey: ["dashboard-stats", "customer"],
+        queryFn: () => ledgerApi.getDashboardStats({ days: 7 }),
+    });
 
-    // Shared workspace feedback banners
-    const [bannerError, setBannerError] = useState<string | null>(null);
-    const [bannerSuccess, setBannerSuccess] = useState<string | null>(null);
+    const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
 
-    // Paginated ledger state
-    const [ledgerPage, setLedgerPage] = useState<PagedLedgerEntries | null>(null);
-    const [pageNumber, setPageNumber] = useState(0);
-    const [loadingLedger, setLoadingLedger] = useState(false);
-    const [ledgerError, setLedgerError] = useState<string | null>(null);
+    useEffect(() => {
+        if (accounts.length === 0) {
+            setSelectedAccountId(null);
+            return;
+        }
+        if (selectedAccountId !== null && accounts.some((a) => a.id === selectedAccountId)) {
+            return;
+        }
+        const firstActive = accounts.find((a) => a.status === "ACTIVE") ?? accounts[0];
+        setSelectedAccountId(firstActive.id);
+    }, [accounts, selectedAccountId]);
 
-    const activeAccounts = useMemo(
-        () => accounts.filter((acc) => acc.status === "ACTIVE"),
+    const invalidateBankingQueries = async () => {
+        await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["my-accounts"] }),
+            queryClient.invalidateQueries({ queryKey: ["dashboard-stats"] }),
+            queryClient.invalidateQueries({ queryKey: ["transactions"] }),
+        ]);
+    };
+
+    const createAccountMutation = useMutation({
+        mutationFn: (type: "CHECKING" | "SAVINGS") => ledgerApi.createAccount(type),
+        onSuccess: async (created) => {
+            setActionError(null);
+            setFeedback(`Opened ${created.type} account ${created.accountNumber} (#${created.id}).`);
+            setSelectedAccountId(created.id);
+            setShowOpenForm(false);
+            await invalidateBankingQueries();
+        },
+        onError: (err) => {
+            setFeedback(null);
+            setActionError(parseApiError(err).message);
+        },
+    });
+
+    const closeAccountMutation = useMutation({
+        mutationFn: (accountId: number) => ledgerApi.updateAccountStatus(accountId, "CLOSED"),
+        onSuccess: async (closed) => {
+            setActionError(null);
+            setFeedback(`Account ${closed.accountNumber} (#${closed.id}) has been closed.`);
+            await invalidateBankingQueries();
+        },
+        onError: (err) => {
+            setFeedback(null);
+            setActionError(parseApiError(err).message);
+        },
+    });
+
+    const totalPortfolioBalance = useMemo(
+        () => sumMoneyStrings(accounts.map((acc) => acc.balance)),
         [accounts]
     );
 
-    const selectedAccount = useMemo(
+    const activeCount = useMemo(
+        () => accounts.filter((acc) => acc.status === "ACTIVE").length,
+        [accounts]
+    );
+
+    const selectedAccount: AccountDto | null = useMemo(
         () => accounts.find((acc) => acc.id === selectedAccountId) ?? null,
         [accounts, selectedAccountId]
     );
 
-    const totalBalance = useMemo(
-        () => accounts.reduce((sum, acc) => sum + Number(acc.balance), 0),
-        [accounts]
-    );
+    const handleMovementSuccess = async () => {
+        await invalidateBankingQueries();
+    };
 
-    const loadAccounts = useCallback(async (preferredAccountId?: number) => {
-        setLoadingAccounts(true);
-        setAccountsError(null);
-        try {
-            const list = await api.accounts.listMine();
-            setAccounts(list);
-
-            setSelectedAccountId((current) => {
-                if (preferredAccountId && list.some((a) => a.id === preferredAccountId)) {
-                    return preferredAccountId;
-                }
-                if (current && list.some((a) => a.id === current)) {
-                    return current;
-                }
-                return list[0]?.id ?? null;
-            });
-
-            const firstActive = list.find((a) => a.status === "ACTIVE");
-            setSourceAccountId((current) => {
-                if (current && list.some((a) => String(a.id) === current && a.status === "ACTIVE")) {
-                    return current;
-                }
-                return firstActive ? String(firstActive.id) : "";
-            });
-            setWithdrawAccountId((current) => {
-                if (current && list.some((a) => String(a.id) === current && a.status === "ACTIVE")) {
-                    return current;
-                }
-                return firstActive ? String(firstActive.id) : "";
-            });
-        } catch (err) {
-            setAccountsError(err instanceof ApiError ? err.message : "Failed to load accounts.");
-        } finally {
-            setLoadingAccounts(false);
-        }
-    }, []);
-
-    const loadLedger = useCallback(async (accountId: number, page: number) => {
-        setLoadingLedger(true);
-        setLedgerError(null);
-        try {
-            const data = await api.accounts.ledgerEntries(accountId, page, PAGE_SIZE);
-            setLedgerPage(data);
-        } catch (err) {
-            setLedgerError(err instanceof ApiError ? err.message : "Failed to load ledger entries.");
-        } finally {
-            setLoadingLedger(false);
-        }
-    }, []);
-
-    useEffect(() => {
-        void loadAccounts();
-    }, [loadAccounts]);
-
-    useEffect(() => {
-        if (selectedAccountId !== null) {
-            void loadLedger(selectedAccountId, pageNumber);
-        } else {
-            setLedgerPage(null);
-        }
-    }, [selectedAccountId, pageNumber, loadLedger]);
-
-    function handleSelectAccount(accountId: number) {
-        setSelectedAccountId(accountId);
-        setPageNumber(0);
-    }
-
-    async function handleCreateAccount(event: FormEvent<HTMLFormElement>) {
-        event.preventDefault();
-        setBannerError(null);
-        setBannerSuccess(null);
-
-        const parsedLimit = newDailyLimit.trim() === "" ? undefined : Number(newDailyLimit);
-        if (parsedLimit !== undefined && (!Number.isFinite(parsedLimit) || parsedLimit < 0)) {
-            setBannerError("Daily limit must be a non-negative number.");
+    const handleCloseAccount = (account: AccountDto) => {
+        if (!toDecimal(account.balance).eq(0)) {
+            setActionError(
+                `Account #${account.id} must have a ₹0.0000 balance before closing (current: ${formatInr(account.balance, 4)}).`
+            );
             return;
         }
-
-        setCreatingAccount(true);
-        try {
-            const created = await api.accounts.create({
-                type: newAccountType,
-                dailyLimit: parsedLimit,
-            });
-            setBannerSuccess(`Opened ${created.type} account ${created.accountNumber} (ID #${created.id}).`);
-            setShowCreateForm(false);
-            setNewDailyLimit("50000");
-            setPageNumber(0);
-            await loadAccounts(created.id);
-        } catch (err) {
-            setBannerError(err instanceof ApiError ? err.message : "Unable to create account.");
-        } finally {
-            setCreatingAccount(false);
-        }
-    }
-
-    async function handleCloseAccount(account: Account) {
-        setBannerError(null);
-        setBannerSuccess(null);
-        setClosingAccountId(account.id);
-        try {
-            const closed = await api.accounts.close(account.id);
-            setBannerSuccess(`Account ${closed.accountNumber} is now CLOSED.`);
-            await loadAccounts(closed.id);
-        } catch (err) {
-            setBannerError(err instanceof ApiError ? err.message : "Unable to close account.");
-        } finally {
-            setClosingAccountId(null);
-        }
-    }
-
-    async function handleMovementSubmit(event: FormEvent<HTMLFormElement>) {
-        event.preventDefault();
-        setBannerError(null);
-        setBannerSuccess(null);
-
-        const amount = Number(amountInput);
-        if (!Number.isFinite(amount) || amount <= 0) {
-            setBannerError("Amount must be greater than 0 INR.");
-            return;
-        }
-
-        const description = descriptionInput.trim() || undefined;
-        setSubmittingMove(true);
-
-        try {
-            if (movementTab === "transfer") {
-                const srcId = Number(sourceAccountId);
-                const dstId = Number(destinationAccountId);
-                if (!Number.isInteger(srcId) || srcId <= 0) {
-                    setBannerError("Select a valid source account.");
-                    return;
-                }
-                if (!Number.isInteger(dstId) || dstId <= 0) {
-                    setBannerError("Enter a valid numeric destination account ID.");
-                    return;
-                }
-                if (srcId === dstId) {
-                    setBannerError("Source and destination accounts must be different.");
-                    return;
-                }
-
-                const res = await api.ledger.transfer({
-                    sourceAccountId: srcId,
-                    destinationAccountId: dstId,
-                    amount,
-                    description,
-                });
-
-                setBannerSuccess(
-                    `Transfer ${res.data.referenceId} completed (${formatInr(amount)} from #${srcId} to #${dstId}).`
-                );
-                setAmountInput("");
-                setDescriptionInput("");
-                setPageNumber(0);
-                await loadAccounts(srcId);
-                await loadLedger(srcId, 0);
-            } else {
-                const srcId = Number(withdrawAccountId);
-                if (!Number.isInteger(srcId) || srcId <= 0) {
-                    setBannerError("Select a valid account to withdraw from.");
-                    return;
-                }
-
-                const res = await api.ledger.withdraw({
-                    accountId: srcId,
-                    amount,
-                    description,
-                });
-
-                setBannerSuccess(
-                    `Withdrawal ${res.data.referenceId} completed (${formatInr(amount)} from #${srcId}).`
-                );
-                setAmountInput("");
-                setDescriptionInput("");
-                setPageNumber(0);
-                await loadAccounts(srcId);
-                await loadLedger(srcId, 0);
-            }
-        } catch (err) {
-            if (err instanceof ApiError) {
-                const firstFieldError = Object.values(err.fieldErrors)[0];
-                setBannerError(firstFieldError ? `${err.message} (${firstFieldError})` : err.message);
-            } else {
-                setBannerError("Transaction request failed.");
-            }
-        } finally {
-            setSubmittingMove(false);
-        }
-    }
-
-    const quickDestinationTargets = activeAccounts.filter(
-        (acc) => String(acc.id) !== sourceAccountId
-    );
+        setActionError(null);
+        setFeedback(null);
+        closeAccountMutation.mutate(account.id);
+    };
 
     return (
-        <div className="workspace-stack">
-            {/* KPI Strip */}
-            <section className="kpi-grid" aria-label="Account summary">
-                <div className="kpi-card">
-                    <span className="muted">Total Portfolio Balance</span>
-                    <strong className="kpi-value">{formatInr(totalBalance)}</strong>
-                    <span className="muted">{accounts.length} total account(s) in INR</span>
-                </div>
+        <div className="space-y-6">
+            <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <Card>
+                    <CardHeader className="pb-2">
+                        <CardDescription className="flex items-center gap-1.5">
+                            <Wallet className="h-3.5 w-3.5 text-primary" />
+                            Total Portfolio Balance
+                        </CardDescription>
+                        <CardTitle className="text-2xl font-mono">
+                            {formatInr(totalPortfolioBalance)}
+                        </CardTitle>
+                    </CardHeader>
+                    <CardContent className="text-xs text-muted-foreground">
+                        {accounts.length} total account(s) in INR • exact DECIMAL(19,4)
+                    </CardContent>
+                </Card>
 
-                <div className="kpi-card">
-                    <span className="muted">Active Accounts</span>
-                    <strong className="kpi-value">{activeAccounts.length}</strong>
-                    <span className="muted">Ready for transfers &amp; withdrawals</span>
-                </div>
+                <Card>
+                    <CardHeader className="pb-2">
+                        <CardDescription className="flex items-center gap-1.5">
+                            <CreditCard className="h-3.5 w-3.5 text-emerald-400" />
+                            Active Accounts
+                        </CardDescription>
+                        <CardTitle className="text-2xl font-mono">{activeCount}</CardTitle>
+                    </CardHeader>
+                    <CardContent className="text-xs text-muted-foreground">
+                        Ready for atomic transfers &amp; withdrawals
+                    </CardContent>
+                </Card>
 
-                <div className="kpi-card">
-                    <span className="muted">Selected Account Daily Limit</span>
-                    <strong className="kpi-value">
-                        {selectedAccount ? formatInr(selectedAccount.dailyLimit) : "—"}
-                    </strong>
-                    <span className="muted mono">
-                        {selectedAccount ? selectedAccount.accountNumber : "No account selected"}
-                    </span>
-                </div>
+                <Card className="sm:col-span-2 lg:col-span-1">
+                    <CardHeader className="pb-2">
+                        <CardDescription>7-Day Cashflow (IST)</CardDescription>
+                        <CardTitle className="text-2xl font-mono">
+                            {statsQuery.data ? formatInr(statsQuery.data.periodNetCashflow) : "₹0.00"}
+                        </CardTitle>
+                    </CardHeader>
+                    <CardContent className="text-xs text-muted-foreground flex items-center justify-between gap-2">
+                        <span className="text-emerald-300 font-mono">
+                            IN: {statsQuery.data ? formatInr(statsQuery.data.periodInflow) : "₹0.00"}
+                        </span>
+                        <span className="text-red-300 font-mono">
+                            OUT: {statsQuery.data ? formatInr(statsQuery.data.periodOutflow) : "₹0.00"}
+                        </span>
+                    </CardContent>
+                </Card>
             </section>
 
-            {bannerError && (
-                <div className="alert alert-error" role="alert">
-                    {bannerError}
+            <DailyLimitGauge
+                stats={statsQuery.data}
+                selectedAccountId={selectedAccountId}
+                isLoading={statsQuery.isLoading}
+            />
+
+            {feedback && (
+                <div className="flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-200">
+                    <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
+                    <span>{feedback}</span>
                 </div>
             )}
-            {bannerSuccess && (
-                <div className="alert alert-success" role="status">
-                    {bannerSuccess}
+
+            {(actionError || accountsQuery.error) && (
+                <div
+                    role="alert"
+                    className="flex items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs text-red-200"
+                >
+                    <AlertCircle className="h-4 w-4 text-red-400 shrink-0" />
+                    <span>{actionError ?? parseApiError(accountsQuery.error).message}</span>
                 </div>
             )}
 
-            {/* Accounts + Money Movement Split */}
-            <div className="workspace-two-col">
-                {/* Accounts Panel */}
-                <section className="panel">
-                    <div className="panel-header">
-                        <div>
-                            <h3>My Accounts</h3>
-                            <p className="muted">Select any account to inspect its append-only ledger</p>
-                        </div>
-                        <div className="inline-actions">
-                            <button
-                                type="button"
-                                className="btn btn-ghost btn-sm"
-                                onClick={() => void loadAccounts()}
-                                disabled={loadingAccounts}
-                            >
-                                Refresh
-                            </button>
-                            <button
-                                type="button"
-                                className="btn btn-primary btn-sm"
-                                onClick={() => setShowCreateForm((prev) => !prev)}
-                            >
-                                {showCreateForm ? "Cancel" : "+ Open Account"}
-                            </button>
-                        </div>
-                    </div>
-
-                    {showCreateForm && (
-                        <form className="subpanel form-stack" onSubmit={handleCreateAccount}>
-                            <h4>Open New INR Account</h4>
-                            <div className="form-row">
-                                <label className="field">
-                                    <span>Account Type</span>
-                                    <select
-                                        value={newAccountType}
-                                        onChange={(e) => setNewAccountType(e.target.value as "CHECKING" | "SAVINGS")}
-                                    >
-                                        <option value="CHECKING">CHECKING</option>
-                                        <option value="SAVINGS">SAVINGS</option>
-                                    </select>
-                                </label>
-
-                                <label className="field">
-                                    <span>Daily Outbound Limit (INR)</span>
-                                    <input
-                                        type="number"
-                                        min="0"
-                                        step="0.01"
-                                        value={newDailyLimit}
-                                        onChange={(e) => setNewDailyLimit(e.target.value)}
-                                        placeholder="50000"
+            <section className="grid gap-6 lg:grid-cols-12 items-start">
+                <Card className="lg:col-span-5">
+                    <CardHeader className="pb-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <CardTitle>My Accounts</CardTitle>
+                                <CardDescription>
+                                    Click an account to scope the limit gauge &amp; history filter
+                                </CardDescription>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                                <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => void invalidateBankingQueries()}
+                                    disabled={accountsQuery.isFetching}
+                                >
+                                    <RefreshCw
+                                        className={`h-3.5 w-3.5 ${accountsQuery.isFetching ? "animate-spin" : ""}`}
                                     />
-                                </label>
+                                </Button>
+                                <Button
+                                    size="sm"
+                                    onClick={() => setShowOpenForm((prev) => !prev)}
+                                >
+                                    <Plus className="h-3.5 w-3.5" />
+                                    Open Account
+                                </Button>
                             </div>
-
-                            <button type="submit" className="btn btn-primary" disabled={creatingAccount}>
-                                {creatingAccount ? "Creating..." : "Create Account"}
-                            </button>
-                        </form>
-                    )}
-
-                    {accountsError && <div className="alert alert-error">{accountsError}</div>}
-
-                    {loadingAccounts ? (
-                        <p className="muted">Loading accounts...</p>
-                    ) : accounts.length === 0 ? (
-                        <div className="empty-box">
-                            <p>You don&apos;t have any accounts yet.</p>
-                            <p className="muted">Click &ldquo;+ Open Account&rdquo; to create a Checking or Savings account.</p>
                         </div>
-                    ) : (
-                        <div className="account-list">
-                            {accounts.map((acc) => {
-                                const isSelected = acc.id === selectedAccountId;
-                                const badgeClass =
-                                    acc.status === "ACTIVE"
-                                        ? "badge badge-active"
-                                        : acc.status === "FROZEN"
-                                            ? "badge badge-frozen"
-                                            : "badge badge-closed";
-                                const canClose = acc.status === "ACTIVE" && Number(acc.balance) === 0;
 
-                                return (
-                                    <div
-                                        key={acc.id}
-                                        className={isSelected ? "account-card selected" : "account-card"}
-                                        onClick={() => handleSelectAccount(acc.id)}
-                                        role="button"
-                                        tabIndex={0}
-                                        onKeyDown={(e) => {
-                                            if (e.key === "Enter" || e.key === " ") {
-                                                e.preventDefault();
-                                                handleSelectAccount(acc.id);
-                                            }
-                                        }}
-                                    >
-                                        <div className="account-card-top">
-                                            <div>
-                                                <span className="account-type">{acc.type}</span>
-                                                <span className="muted mono"> #{acc.id}</span>
-                                            </div>
-                                            <span className={badgeClass}>{acc.status}</span>
-                                        </div>
-
-                                        <div className="account-balance">{formatInr(acc.balance)}</div>
-                                        <div className="account-card-meta">
-                                            <span className="mono muted">{acc.accountNumber}</span>
-                                            <span className="muted">Limit: {formatInr(acc.dailyLimit)}</span>
-                                        </div>
-
-                                        {acc.status === "ACTIVE" && (
-                                            <div className="account-card-footer">
-                                                <button
-                                                    type="button"
-                                                    className="btn btn-danger btn-xs"
-                                                    disabled={!canClose || closingAccountId === acc.id}
-                                                    title={
-                                                        canClose
-                                                            ? "Close zero-balance account"
-                                                            : "Balance must be ₹0.00 before closing"
-                                                    }
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        void handleCloseAccount(acc);
-                                                    }}
-                                                >
-                                                    {closingAccountId === acc.id ? "Closing..." : "Close Account"}
-                                                </button>
-                                            </div>
-                                        )}
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    )}
-                </section>
-
-                {/* Transfer & Withdrawal Panel */}
-                <section className="panel">
-                    <div className="panel-header">
-                        <div>
-                            <h3>Move Funds</h3>
-                            <p className="muted">Double-entry atomic writes with idempotency protection</p>
-                        </div>
-                    </div>
-
-                    <div className="tab-strip" role="tablist" aria-label="Money movement">
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={movementTab === "transfer"}
-                            className={movementTab === "transfer" ? "tab-btn active" : "tab-btn"}
-                            onClick={() => {
-                                setMovementTab("transfer");
-                                setBannerError(null);
-                            }}
-                        >
-                            Transfer
-                        </button>
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={movementTab === "withdraw"}
-                            className={movementTab === "withdraw" ? "tab-btn active" : "tab-btn"}
-                            onClick={() => {
-                                setMovementTab("withdraw");
-                                setBannerError(null);
-                            }}
-                        >
-                            Withdraw
-                        </button>
-                    </div>
-
-                    {activeAccounts.length === 0 ? (
-                        <div className="empty-box">
-                            <p className="muted">Open an active account first to make transfers or withdrawals.</p>
-                        </div>
-                    ) : (
-                        <form className="form-stack" onSubmit={handleMovementSubmit}>
-                            {movementTab === "transfer" ? (
-                                <>
-                                    <label className="field">
-                                        <span>From Account</span>
-                                        <select
-                                            required
-                                            value={sourceAccountId}
-                                            onChange={(e) => setSourceAccountId(e.target.value)}
-                                        >
-                                            {activeAccounts.map((acc) => (
-                                                <option key={acc.id} value={String(acc.id)}>
-                                                    #{acc.id} — {acc.accountNumber} ({formatInr(acc.balance)})
-                                                </option>
-                                            ))}
-                                        </select>
-                                    </label>
-
-                                    <label className="field">
-                                        <span>Destination Account ID</span>
-                                        <input
-                                            type="number"
-                                            min="1"
-                                            step="1"
-                                            required
-                                            value={destinationAccountId}
-                                            onChange={(e) => setDestinationAccountId(e.target.value)}
-                                            placeholder="Enter recipient Account ID (e.g. 5)"
-                                        />
-                                    </label>
-
-                                    {quickDestinationTargets.length > 0 && (
-                                        <div className="chip-row">
-                                            <span className="muted">My other accounts:</span>
-                                            {quickDestinationTargets.map((acc) => (
-                                                <button
-                                                    key={acc.id}
-                                                    type="button"
-                                                    className="chip-btn"
-                                                    onClick={() => setDestinationAccountId(String(acc.id))}
-                                                >
-                                                    #{acc.id} ({acc.type})
-                                                </button>
-                                            ))}
-                                        </div>
-                                    )}
-                                </>
-                            ) : (
-                                <label className="field">
-                                    <span>Withdraw From Account</span>
+                        {showOpenForm && (
+                            <div className="mt-3 rounded-lg border border-border bg-background/70 p-3 space-y-2.5">
+                                <p className="text-xs font-medium text-slate-200">
+                                    Open New INR Account (Default ₹50,000.00/day cap)
+                                </p>
+                                <div className="flex items-center gap-2">
                                     <select
-                                        required
-                                        value={withdrawAccountId}
-                                        onChange={(e) => setWithdrawAccountId(e.target.value)}
+                                        aria-label="New account type"
+                                        className="h-9 flex-1 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                                        value={newAccountType}
+                                        onChange={(e) =>
+                                            setNewAccountType(e.target.value as "CHECKING" | "SAVINGS")
+                                        }
                                     >
-                                        {activeAccounts.map((acc) => (
-                                            <option key={acc.id} value={String(acc.id)}>
-                                                #{acc.id} — {acc.accountNumber} ({formatInr(acc.balance)})
-                                            </option>
-                                        ))}
+                                        <option value="SAVINGS">SAVINGS</option>
+                                        <option value="CHECKING">CHECKING</option>
                                     </select>
-                                </label>
-                            )}
-
-                            <label className="field">
-                                <span>Amount (INR)</span>
-                                <input
-                                    type="number"
-                                    min="0.0001"
-                                    step="any"
-                                    required
-                                    onWheel={(e) => e.currentTarget.blur()}
-                                    value={amountInput}
-                                    onChange={(e) => setAmountInput(e.target.value)}
-                                    placeholder="1000.00"
-                                />
-                            </label>
-
-                            <label className="field">
-                                <span>Description (Optional)</span>
-                                <input
-                                    type="text"
-                                    maxLength={255}
-                                    value={descriptionInput}
-                                    onChange={(e) => setDescriptionInput(e.target.value)}
-                                    placeholder={movementTab === "transfer" ? "Rent / Peer transfer" : "ATM cash withdrawal"}
-                                />
-                            </label>
-
-                            <button type="submit" className="btn btn-primary" disabled={submittingMove}>
-                                {submittingMove
-                                    ? "Processing..."
-                                    : movementTab === "transfer"
-                                        ? "Send Transfer"
-                                        : "Withdraw Funds"}
-                            </button>
-                        </form>
-                    )}
-                </section>
-            </div>
-
-            {/* Ledger Statement Table */}
-            <section className="panel">
-                <div className="panel-header">
-                    <div>
-                        <h3>
-                            Ledger Statement{" "}
-                            {selectedAccount && (
-                                <span className="muted mono">({selectedAccount.accountNumber})</span>
-                            )}
-                        </h3>
-                        <p className="muted">Immutable double-entry postings ordered newest first</p>
-                    </div>
-                    {selectedAccountId !== null && (
-                        <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            disabled={loadingLedger}
-                            onClick={() => void loadLedger(selectedAccountId, pageNumber)}
-                        >
-                            Refresh Statement
-                        </button>
-                    )}
-                </div>
-
-                {ledgerError && <div className="alert alert-error">{ledgerError}</div>}
-
-                {selectedAccountId === null ? (
-                    <p className="muted">Select an account above to view its ledger statement.</p>
-                ) : loadingLedger ? (
-                    <p className="muted">Loading ledger entries...</p>
-                ) : !ledgerPage || ledgerPage.content.length === 0 ? (
-                    <div className="empty-box">
-                        <p className="muted">No ledger entries posted on this account yet.</p>
-                    </div>
-                ) : (
-                    <>
-                        <div className="table-wrap">
-                            <table className="data-table">
-                                <thead>
-                                    <tr>
-                                        <th>Timestamp</th>
-                                        <th>Tx ID</th>
-                                        <th>Reference</th>
-                                        <th>Type</th>
-                                        <th>Direction</th>
-                                        <th className="num-col">Amount (INR)</th>
-                                        <th>Description</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {ledgerPage.content.map((entry) => (
-                                        <tr key={entry.entryId}>
-                                            <td className="nowrap">{formatDateTime(entry.createdAt)}</td>
-                                            <td className="mono">#{entry.transactionId}</td>
-                                            <td className="mono">{entry.referenceId}</td>
-                                            <td>
-                                                <span className="badge badge-neutral">{entry.transactionType}</span>
-                                            </td>
-                                            <td>
-                                                <span
-                                                    className={
-                                                        entry.direction === "CREDIT"
-                                                            ? "badge badge-credit"
-                                                            : "badge badge-debit"
-                                                    }
-                                                >
-                                                    {entry.direction}
-                                                </span>
-                                            </td>
-                                            <td
-                                                className={
-                                                    entry.direction === "CREDIT"
-                                                        ? "num-col mono amount-credit"
-                                                        : "num-col mono amount-debit"
-                                                }
-                                            >
-                                                {entry.direction === "CREDIT" ? "+" : "-"}
-                                                {formatInr(entry.amount)}
-                                            </td>
-                                            <td>{entry.description || "—"}</td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-
-                        <div className="pagination-bar">
-                            <span className="muted">
-                                Showing page {ledgerPage.page + 1} of {Math.max(ledgerPage.totalPages, 1)} (
-                                {ledgerPage.totalElements} total entries)
-                            </span>
-                            <div className="inline-actions">
-                                <button
-                                    type="button"
-                                    className="btn btn-ghost btn-sm"
-                                    disabled={ledgerPage.page <= 0 || loadingLedger}
-                                    onClick={() => setPageNumber((prev) => Math.max(prev - 1, 0))}
-                                >
-                                    Previous
-                                </button>
-                                <button
-                                    type="button"
-                                    className="btn btn-ghost btn-sm"
-                                    disabled={ledgerPage.last || loadingLedger}
-                                    onClick={() => setPageNumber((prev) => prev + 1)}
-                                >
-                                    Next
-                                </button>
+                                    <Button
+                                        size="sm"
+                                        disabled={createAccountMutation.isPending}
+                                        onClick={() => createAccountMutation.mutate(newAccountType)}
+                                    >
+                                        {createAccountMutation.isPending ? (
+                                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                        ) : (
+                                            "Create"
+                                        )}
+                                    </Button>
+                                </div>
                             </div>
-                        </div>
-                    </>
-                )}
+                        )}
+                    </CardHeader>
+
+                    <CardContent className="space-y-2.5">
+                        {accountsQuery.isLoading ? (
+                            <div className="py-8 flex items-center justify-center text-xs text-muted-foreground gap-2">
+                                <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                                Loading accounts...
+                            </div>
+                        ) : accounts.length === 0 ? (
+                            <p className="py-6 text-center text-xs text-muted-foreground">
+                                No accounts yet. Click <strong>Open Account</strong> to create a Checking or Savings account.
+                            </p>
+                        ) : (
+                            <>
+                                {selectedAccount && (
+                                    <div className="flex items-center justify-between text-[11px] text-muted-foreground pb-1">
+                                        <span>
+                                            Selected: <strong className="font-mono text-slate-200">#{selectedAccount.id}</strong>
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => setSelectedAccountId(null)}
+                                            className="text-primary hover:underline cursor-pointer"
+                                        >
+                                            Show all accounts
+                                        </button>
+                                    </div>
+                                )}
+
+                                {accounts.map((acc) => {
+                                    const isSelected = acc.id === selectedAccountId;
+                                    const statusVariant =
+                                        acc.status === "ACTIVE"
+                                            ? "success"
+                                            : acc.status === "FROZEN"
+                                                ? "warning"
+                                                : "destructive";
+                                    const canClose = acc.status === "ACTIVE" && toDecimal(acc.balance).eq(0);
+
+                                    return (
+                                        <div
+                                            key={acc.id}
+                                            onClick={() => setSelectedAccountId(acc.id)}
+                                            className={`rounded-lg border p-3.5 transition cursor-pointer space-y-2 ${isSelected
+                                                ? "border-primary bg-primary/10"
+                                                : "border-border bg-background/50 hover:bg-secondary/40"
+                                                }`}
+                                        >
+                                            <div className="flex items-center justify-between gap-2">
+                                                <div className="flex items-center gap-2">
+                                                    <span className="text-xs font-semibold tracking-wide text-slate-200">
+                                                        {acc.type}
+                                                    </span>
+                                                    <span className="font-mono text-xs text-muted-foreground">
+                                                        #{acc.id}
+                                                    </span>
+                                                </div>
+                                                <Badge variant={statusVariant}>{acc.status}</Badge>
+                                            </div>
+
+                                            <div className="flex items-baseline justify-between gap-2">
+                                                <p className="font-mono text-xl font-bold text-foreground">
+                                                    {formatInr(acc.balance)}
+                                                </p>
+                                                <span className="font-mono text-[11px] text-muted-foreground">
+                                                    Limit: {formatInr(acc.dailyLimit)}
+                                                </span>
+                                            </div>
+
+                                            <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/50">
+                                                <code className="font-mono text-[11px] text-muted-foreground">
+                                                    {acc.accountNumber}
+                                                </code>
+                                                {acc.status === "ACTIVE" && (
+                                                    <Button
+                                                        size="sm"
+                                                        variant="ghost"
+                                                        className="h-7 px-2 text-[11px] text-red-300 hover:text-red-200 hover:bg-red-500/15"
+                                                        disabled={!canClose || closeAccountMutation.isPending}
+                                                        title={
+                                                            canClose
+                                                                ? "Close zero-balance account"
+                                                                : "Transfer or withdraw remaining balance to ₹0.0000 before closing"
+                                                        }
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            handleCloseAccount(acc);
+                                                        }}
+                                                    >
+                                                        <Trash2 className="h-3 w-3" />
+                                                        Close
+                                                    </Button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </>
+                        )}
+                    </CardContent>
+                </Card>
+
+                <div className="lg:col-span-7">
+                    <MoneyMovementForm
+                        accounts={accounts}
+                        selectedAccountId={selectedAccountId}
+                        onSuccess={() => void handleMovementSuccess()}
+                        onInspectTransaction={(tx) => setInspectedTx(tx)}
+                    />
+                </div>
             </section>
+
+            <TransactionHistoryTable
+                accounts={accounts}
+                selectedAccountId={selectedAccountId}
+                onSelectTransaction={(tx) => setInspectedTx(tx)}
+            />
+
+            <LedgerDrawer transaction={inspectedTx} onClose={() => setInspectedTx(null)} />
         </div>
     );
 }

@@ -17,11 +17,7 @@ public final class AccountDtos {
 
     public record CreateAccountRequest(
             @NotNull(message = "Account type is required")
-            AccountType type,
-
-            @DecimalMin(value = "0.0000", message = "Daily limit must be non-negative")
-            @Digits(integer = 15, fraction = 4, message = "Daily limit supports up to 15 integer digits and 4 decimals")
-            BigDecimal dailyLimit) {
+            AccountType type) {
     }
 
     public record UpdateDailyLimitRequest(

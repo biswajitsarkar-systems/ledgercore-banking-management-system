@@ -51,7 +51,7 @@ public class AccountService {
                 .orElseThrow(() -> new UnauthorizedException("Authenticated user account was not found or disabled."));
 
         String accountNumber = generateUniqueAccountNumber(request.type());
-        Account account = new Account(accountNumber, owner, request.type(), request.dailyLimit());
+        Account account = new Account(accountNumber, owner, request.type(), null);
         Account saved = accountRepository.save(account);
         return AccountResponse.from(saved);
     }

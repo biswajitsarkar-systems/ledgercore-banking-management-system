@@ -9,6 +9,7 @@ import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.Transact
 import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.TransferRequest;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.WithdrawalRequest;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.service.IdempotencyService.IdempotentResult;
+import io.github.biswajitsarkarsystems.ledgercore.ledger.service.LedgerOperationFacade;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.service.LedgerService;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.service.TransactionSearchService;
 import io.github.biswajitsarkarsystems.ledgercore.security.AuthenticatedUser;
@@ -37,12 +38,15 @@ public class LedgerController {
     public static final String IDEMPOTENCY_REPLAYED_HEADER = "Idempotency-Replayed";
     private static final int MAX_PAGE_SIZE = 100;
 
+    private final LedgerOperationFacade ledgerOperationFacade;
     private final LedgerService ledgerService;
     private final TransactionSearchService transactionSearchService;
 
     public LedgerController(
+            LedgerOperationFacade ledgerOperationFacade,
             LedgerService ledgerService,
             TransactionSearchService transactionSearchService) {
+        this.ledgerOperationFacade = ledgerOperationFacade;
         this.ledgerService = ledgerService;
         this.transactionSearchService = transactionSearchService;
     }
@@ -53,7 +57,8 @@ public class LedgerController {
             @AuthenticationPrincipal AuthenticatedUser principal,
             @RequestHeader(value = IDEMPOTENCY_KEY_HEADER, required = false) String idempotencyKey,
             @Valid @RequestBody DepositRequest request) {
-        IdempotentResult<TransactionResponse> result = ledgerService.deposit(principal, request, idempotencyKey);
+        IdempotentResult<TransactionResponse> result =
+                ledgerOperationFacade.deposit(principal, request, idempotencyKey);
         return toIdempotentResponse(result);
     }
 
@@ -62,7 +67,8 @@ public class LedgerController {
             @AuthenticationPrincipal AuthenticatedUser principal,
             @RequestHeader(value = IDEMPOTENCY_KEY_HEADER, required = false) String idempotencyKey,
             @Valid @RequestBody WithdrawalRequest request) {
-        IdempotentResult<TransactionResponse> result = ledgerService.withdraw(principal, request, idempotencyKey);
+        IdempotentResult<TransactionResponse> result =
+                ledgerOperationFacade.withdraw(principal, request, idempotencyKey);
         return toIdempotentResponse(result);
     }
 
@@ -71,7 +77,8 @@ public class LedgerController {
             @AuthenticationPrincipal AuthenticatedUser principal,
             @RequestHeader(value = IDEMPOTENCY_KEY_HEADER, required = false) String idempotencyKey,
             @Valid @RequestBody TransferRequest request) {
-        IdempotentResult<TransactionResponse> result = ledgerService.transfer(principal, request, idempotencyKey);
+        IdempotentResult<TransactionResponse> result =
+                ledgerOperationFacade.transfer(principal, request, idempotencyKey);
         return toIdempotentResponse(result);
     }
 

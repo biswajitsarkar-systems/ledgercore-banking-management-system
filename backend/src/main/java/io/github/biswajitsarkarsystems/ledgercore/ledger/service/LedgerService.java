@@ -27,7 +27,7 @@ import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -43,6 +43,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class LedgerService {
+
+    public static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Kolkata");
+    public static final String OP_DEPOSIT = "POST /api/v1/deposits";
+    public static final String OP_WITHDRAWAL = "POST /api/v1/withdrawals";
+    public static final String OP_TRANSFER = "POST /api/v1/transfers";
 
     private static final List<TransactionType> DAILY_OUTBOUND_TYPES =
             List.of(TransactionType.WITHDRAWAL, TransactionType.TRANSFER);
@@ -99,7 +104,7 @@ public class LedgerService {
         return idempotencyService.execute(
                 initiator,
                 idempotencyKey,
-                "DEPOSIT",
+                OP_DEPOSIT,
                 request,
                 HttpStatus.CREATED.value(),
                 TransactionResponse.class,
@@ -120,7 +125,7 @@ public class LedgerService {
         return idempotencyService.execute(
                 initiator,
                 idempotencyKey,
-                "WITHDRAWAL",
+                OP_WITHDRAWAL,
                 request,
                 HttpStatus.CREATED.value(),
                 TransactionResponse.class,
@@ -144,7 +149,7 @@ public class LedgerService {
         return idempotencyService.execute(
                 initiator,
                 idempotencyKey,
-                "TRANSFER",
+                OP_TRANSFER,
                 request,
                 HttpStatus.CREATED.value(),
                 TransactionResponse.class,
@@ -336,9 +341,9 @@ public class LedgerService {
     }
 
     private void enforceDailyOutboundLimit(Account sourceAccount, BigDecimal requestedAmount) {
-        LocalDate utcToday = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC);
-        Instant dayStart = utcToday.atStartOfDay(ZoneOffset.UTC).toInstant();
-        Instant dayEnd = utcToday.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
+        LocalDate istToday = clock.instant().atZone(BUSINESS_ZONE).toLocalDate();
+        Instant dayStart = istToday.atStartOfDay(BUSINESS_ZONE).toInstant();
+        Instant dayEnd = istToday.plusDays(1).atStartOfDay(BUSINESS_ZONE).toInstant();
 
         BigDecimal usedToday = entryRepository.sumAmountByAccountAndDirectionAndTypesInWindow(
                 sourceAccount.getId(),

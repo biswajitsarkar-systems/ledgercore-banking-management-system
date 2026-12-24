@@ -15,6 +15,7 @@ import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.Transact
 import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.TransferRequest;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.WithdrawalRequest;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.service.IdempotencyService.IdempotentResult;
+import io.github.biswajitsarkarsystems.ledgercore.ledger.service.LedgerOperationFacade;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.service.LedgerService;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.service.TransactionSearchService;
 import io.github.biswajitsarkarsystems.ledgercore.security.AuthenticatedUser;
@@ -35,6 +36,9 @@ import org.springframework.http.ResponseEntity;
 class LedgerControllerTest {
 
     @Mock
+    private LedgerOperationFacade ledgerOperationFacade;
+
+    @Mock
     private LedgerService ledgerService;
 
     @Mock
@@ -46,7 +50,7 @@ class LedgerControllerTest {
 
     @BeforeEach
     void setUp() {
-        controller = new LedgerController(ledgerService, transactionSearchService);
+        controller = new LedgerController(ledgerOperationFacade, ledgerService, transactionSearchService);
         admin = new AuthenticatedUser(2L, "admin", "admin@ledgercore.local", UserRole.ADMIN);
         customer = new AuthenticatedUser(10L, "biswajit", "biswajit@example.com", UserRole.CUSTOMER);
     }
@@ -57,7 +61,7 @@ class LedgerControllerTest {
         TransactionResponse body = new TransactionResponse(
                 1L, "TXN-DEP-1", TransactionType.DEPOSIT, null, 2L, "Cash", Instant.now(), List.of());
 
-        when(ledgerService.deposit(admin, request, "key-1"))
+        when(ledgerOperationFacade.deposit(admin, request, "key-1"))
                 .thenReturn(new IdempotentResult<>(201, body, false))
                 .thenReturn(new IdempotentResult<>(201, body, true));
 
@@ -72,7 +76,7 @@ class LedgerControllerTest {
     }
 
     @Test
-    void withdrawAndTransferDelegateWithIdempotencyHeader() {
+    void withdrawAndTransferDelegateThroughFacadeWithIdempotencyHeader() {
         WithdrawalRequest wReq = new WithdrawalRequest(5L, new BigDecimal("250.00"), "ATM");
         TransferRequest tReq = new TransferRequest(5L, 6L, new BigDecimal("500.00"), "Rent");
         TransactionResponse wBody = new TransactionResponse(
@@ -80,9 +84,9 @@ class LedgerControllerTest {
         TransactionResponse tBody = new TransactionResponse(
                 3L, "TXN-TRF-3", TransactionType.TRANSFER, null, 10L, "Rent", Instant.now(), List.of());
 
-        when(ledgerService.withdraw(customer, wReq, "w-key"))
+        when(ledgerOperationFacade.withdraw(customer, wReq, "w-key"))
                 .thenReturn(new IdempotentResult<>(201, wBody, false));
-        when(ledgerService.transfer(customer, tReq, "t-key"))
+        when(ledgerOperationFacade.transfer(customer, tReq, "t-key"))
                 .thenReturn(new IdempotentResult<>(201, tBody, false));
 
         ResponseEntity<TransactionResponse> wResp = controller.withdraw(customer, "w-key", wReq);
@@ -90,8 +94,8 @@ class LedgerControllerTest {
 
         assertThat(wResp.getBody().referenceId()).isEqualTo("TXN-WDR-2");
         assertThat(tResp.getBody().referenceId()).isEqualTo("TXN-TRF-3");
-        verify(ledgerService).withdraw(customer, wReq, "w-key");
-        verify(ledgerService).transfer(customer, tReq, "t-key");
+        verify(ledgerOperationFacade).withdraw(customer, wReq, "w-key");
+        verify(ledgerOperationFacade).transfer(customer, tReq, "t-key");
     }
 
     @Test

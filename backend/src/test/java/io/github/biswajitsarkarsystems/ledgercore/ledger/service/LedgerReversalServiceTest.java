@@ -293,7 +293,7 @@ class LedgerReversalServiceTest {
 
         assertThatThrownBy(() -> reversalService.reverseTransaction(
                 105L, adminPrincipal, new ReversalRequest("Clawback"), "rev-key-insuff"))
-                .isInstanceOf(BusinessRuleException.class)
+                .isInstanceOf(ConflictException.class)
                 .hasMessageContaining("Insufficient balance");
 
         assertThat(accountA.getBalance()).isEqualByComparingTo("0.0000");

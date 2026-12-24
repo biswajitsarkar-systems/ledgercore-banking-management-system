@@ -5,6 +5,9 @@ spring:
     import:
       - optional:file:../.env[.properties]
       - optional:file:.env[.properties]
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
   datasource:
     url: jdbc:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:3306}/${DB_NAME:ledgercore}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
     username: ${DB_USER:ledgercore_user}

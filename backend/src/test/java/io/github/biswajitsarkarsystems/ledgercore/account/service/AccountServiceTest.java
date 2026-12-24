@@ -61,7 +61,7 @@ class AccountServiceTest {
     }
 
     @Test
-    void createAccountGeneratesUniqueNumberAndDefaultsToActiveInr() {
+    void createAccountGeneratesUniqueNumberAndDefaultsToActiveInrAndDefaultDailyLimit() {
         when(userRepository.findById(10L)).thenReturn(Optional.of(owner));
         when(accountNumberGenerator.generate(AccountType.SAVINGS))
                 .thenReturn("LC-SAV-000000000001", "LC-SAV-000000000002");
@@ -74,7 +74,7 @@ class AccountServiceTest {
         });
 
         AccountResponse response = accountService.createAccount(
-                10L, new CreateAccountRequest(AccountType.SAVINGS, new BigDecimal("25000.50")));
+                10L, new CreateAccountRequest(AccountType.SAVINGS));
 
         assertThat(response.id()).isEqualTo(101L);
         assertThat(response.accountNumber()).isEqualTo("LC-SAV-000000000002");
@@ -82,13 +82,13 @@ class AccountServiceTest {
         assertThat(response.currency()).isEqualTo("INR");
         assertThat(response.status()).isEqualTo(AccountStatus.ACTIVE);
         assertThat(response.balance()).isEqualByComparingTo("0.0000");
-        assertThat(response.dailyLimit()).isEqualByComparingTo("25000.5000");
+        assertThat(response.dailyLimit()).isEqualByComparingTo(Account.DEFAULT_DAILY_LIMIT);
     }
 
     @Test
     void createAccountRejectsSystemCashType() {
         assertThatThrownBy(() -> accountService.createAccount(
-                10L, new CreateAccountRequest(AccountType.SYSTEM_CASH, null)))
+                10L, new CreateAccountRequest(AccountType.SYSTEM_CASH)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("CHECKING or SAVINGS");
 

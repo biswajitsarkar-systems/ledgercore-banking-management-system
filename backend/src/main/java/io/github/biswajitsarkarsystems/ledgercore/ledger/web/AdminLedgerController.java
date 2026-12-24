@@ -4,8 +4,8 @@ import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.Reconcil
 import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.ReversalRequest;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.TransactionResponse;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.service.IdempotencyService.IdempotentResult;
+import io.github.biswajitsarkarsystems.ledgercore.ledger.service.LedgerOperationFacade;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.service.LedgerReconciliationService;
-import io.github.biswajitsarkarsystems.ledgercore.ledger.service.LedgerReversalService;
 import io.github.biswajitsarkarsystems.ledgercore.security.AuthenticatedUser;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
@@ -24,13 +24,13 @@ import org.springframework.web.bind.annotation.RestController;
 @PreAuthorize("hasRole('ADMIN')")
 public class AdminLedgerController {
 
-    private final LedgerReversalService ledgerReversalService;
+    private final LedgerOperationFacade ledgerOperationFacade;
     private final LedgerReconciliationService ledgerReconciliationService;
 
     public AdminLedgerController(
-            LedgerReversalService ledgerReversalService,
+            LedgerOperationFacade ledgerOperationFacade,
             LedgerReconciliationService ledgerReconciliationService) {
-        this.ledgerReversalService = ledgerReversalService;
+        this.ledgerOperationFacade = ledgerOperationFacade;
         this.ledgerReconciliationService = ledgerReconciliationService;
     }
 
@@ -40,7 +40,7 @@ public class AdminLedgerController {
             @AuthenticationPrincipal AuthenticatedUser principal,
             @RequestHeader(value = LedgerController.IDEMPOTENCY_KEY_HEADER, required = false) String idempotencyKey,
             @Valid @RequestBody ReversalRequest request) {
-        IdempotentResult<TransactionResponse> result = ledgerReversalService.reverseTransaction(
+        IdempotentResult<TransactionResponse> result = ledgerOperationFacade.reverseTransaction(
                 transactionId, principal, request, idempotencyKey);
         return ResponseEntity.status(result.httpStatus())
                 .header(LedgerController.IDEMPOTENCY_REPLAYED_HEADER, String.valueOf(result.replayed()))

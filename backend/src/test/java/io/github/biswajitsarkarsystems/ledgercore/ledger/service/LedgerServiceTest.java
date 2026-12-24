@@ -48,9 +48,10 @@ import org.springframework.test.util.ReflectionTestUtils;
 @ExtendWith(MockitoExtension.class)
 class LedgerServiceTest {
 
+    // 2026-12-20T14:30:00Z = 2026-12-20T20:00:00+05:30 (IST day: 2026-12-20)
     private static final Instant FIXED_NOW = Instant.parse("2026-12-20T14:30:00Z");
-    private static final Instant EXPECTED_DAY_START = Instant.parse("2026-12-20T00:00:00Z");
-    private static final Instant EXPECTED_DAY_END = Instant.parse("2026-12-21T00:00:00Z");
+    private static final Instant EXPECTED_IST_DAY_START = Instant.parse("2026-12-19T18:30:00Z");
+    private static final Instant EXPECTED_IST_DAY_END = Instant.parse("2026-12-20T18:30:00Z");
 
     @Mock
     private AccountRepository accountRepository;
@@ -177,8 +178,8 @@ class LedgerServiceTest {
                 eq(10L),
                 eq(EntryDirection.DEBIT),
                 eq(List.of(TransactionType.WITHDRAWAL, TransactionType.TRANSFER)),
-                eq(EXPECTED_DAY_START),
-                eq(EXPECTED_DAY_END)))
+                eq(EXPECTED_IST_DAY_START),
+                eq(EXPECTED_IST_DAY_END)))
                 .thenReturn(new BigDecimal("1000.0000"));
 
         IdempotentResult<TransactionResponse> result = ledgerService.transfer(
@@ -197,6 +198,46 @@ class LedgerServiceTest {
     }
 
     @Test
+    void dailyLimitUsesAsiaKolkataMidnightBoundaryWhenUtcIsPreviousDay() {
+        // 2026-12-20T19:00:00Z = 2026-12-21T00:30:00+05:30 (IST day is already Dec 21!)
+        LedgerService istBoundaryService = new LedgerService(
+                accountRepository,
+                userRepository,
+                transactionRepository,
+                entryRepository,
+                idempotencyService,
+                Clock.fixed(Instant.parse("2026-12-20T19:00:00Z"), ZoneOffset.UTC));
+
+        stubIdempotencyPassthrough();
+        stubPersistence();
+        accountA.credit(new BigDecimal("2000.0000"));
+
+        when(userRepository.findById(10L)).thenReturn(Optional.of(customerUser));
+        when(accountRepository.findLockedAllByIdInOrderByIdAsc(List.of(5L, 10L)))
+                .thenReturn(List.of(accountB, accountA));
+        when(entryRepository.sumAmountByAccountAndDirectionAndTypesInWindow(
+                eq(10L),
+                eq(EntryDirection.DEBIT),
+                eq(List.of(TransactionType.WITHDRAWAL, TransactionType.TRANSFER)),
+                eq(Instant.parse("2026-12-20T18:30:00Z")),
+                eq(Instant.parse("2026-12-21T18:30:00Z"))))
+                .thenReturn(BigDecimal.ZERO);
+
+        IdempotentResult<TransactionResponse> result = istBoundaryService.transfer(
+                customerPrincipal,
+                new TransferRequest(10L, 5L, new BigDecimal("500.00"), "Post-midnight IST"),
+                "trf-ist-boundary");
+
+        assertThat(result.httpStatus()).isEqualTo(201);
+        verify(entryRepository).sumAmountByAccountAndDirectionAndTypesInWindow(
+                eq(10L),
+                eq(EntryDirection.DEBIT),
+                eq(List.of(TransactionType.WITHDRAWAL, TransactionType.TRANSFER)),
+                eq(Instant.parse("2026-12-20T18:30:00Z")),
+                eq(Instant.parse("2026-12-21T18:30:00Z")));
+    }
+
+    @Test
     void withdrawalRejectsWhenDailyOutboundLimitWouldBeExceeded() {
         stubIdempotencyPassthrough();
         accountA.credit(new BigDecimal("4000.0000"));
@@ -209,8 +250,8 @@ class LedgerServiceTest {
                 eq(10L),
                 eq(EntryDirection.DEBIT),
                 eq(List.of(TransactionType.WITHDRAWAL, TransactionType.TRANSFER)),
-                eq(EXPECTED_DAY_START),
-                eq(EXPECTED_DAY_END)))
+                eq(EXPECTED_IST_DAY_START),
+                eq(EXPECTED_IST_DAY_END)))
                 .thenReturn(new BigDecimal("4500.0000"));
 
         assertThatThrownBy(() -> ledgerService.withdraw(

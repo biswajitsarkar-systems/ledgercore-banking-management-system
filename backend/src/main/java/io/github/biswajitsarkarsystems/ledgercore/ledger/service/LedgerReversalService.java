@@ -74,7 +74,7 @@ public class LedgerReversalService {
         return idempotencyService.execute(
                 adminUser,
                 idempotencyKey,
-                "REVERSAL:" + originalTransactionId,
+                "POST /api/v1/admin/transactions/" + originalTransactionId + "/reverse",
                 request,
                 HttpStatus.CREATED.value(),
                 TransactionResponse.class,
@@ -96,7 +96,6 @@ public class LedgerReversalService {
             throw new ConflictException("Transaction has already been reversed.");
         }
 
-        // Fetch only scalar account IDs first so Account entities are NEVER loaded before acquiring FOR UPDATE locks.
         List<Long> sortedAccountIds = entryRepository
                 .findDistinctAccountIdsByTransactionIdOrderByAccountIdAsc(originalTransactionId);
         if (sortedAccountIds.isEmpty()) {
@@ -115,7 +114,6 @@ public class LedgerReversalService {
             throw new ResourceNotFoundException("One or more participating accounts were not found.");
         }
 
-        // Re-check after acquiring row locks (DB UNIQUE constraint also guards concurrent reversals).
         if (transactionRepository.existsByReversesTransactionId(originalTransactionId)) {
             throw new ConflictException("Transaction has already been reversed.");
         }
@@ -142,7 +140,7 @@ public class LedgerReversalService {
                 account.credit(amount);
                 compensatingEntries.add(LedgerEntry.credit(reversalTx, account, amount));
             } else {
-                debitOrThrowBusinessRule(account, amount);
+                debitOrThrowConflict(account, amount);
                 compensatingEntries.add(LedgerEntry.debit(reversalTx, account, amount));
             }
         }
@@ -178,7 +176,7 @@ public class LedgerReversalService {
             if (!account.isSystemCash()) {
                 BigDecimal projectedBalance = account.getBalance().add(deltaEntry.getValue());
                 if (projectedBalance.compareTo(BigDecimal.ZERO) < 0) {
-                    throw new BusinessRuleException(
+                    throw new ConflictException(
                             "Insufficient balance in account "
                                     + account.getAccountNumber()
                                     + " to complete reversal.");
@@ -187,11 +185,11 @@ public class LedgerReversalService {
         }
     }
 
-    private void debitOrThrowBusinessRule(Account account, BigDecimal amount) {
+    private void debitOrThrowConflict(Account account, BigDecimal amount) {
         try {
             account.debit(amount);
         } catch (IllegalStateException ex) {
-            throw new BusinessRuleException(ex.getMessage());
+            throw new ConflictException(ex.getMessage());
         }
     }
 

@@ -11,6 +11,8 @@ import java.util.HexFormat;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
 @Service
@@ -63,6 +65,38 @@ public class IdempotencyService {
         idempotencyKeyRepository.save(record);
 
         return new IdempotentResult<>(successStatus, result, false);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
+    public <T> Optional<IdempotentResult<T>> findCommittedResponseInNewTransaction(
+            Long userId,
+            String rawIdempotencyKey,
+            String operation,
+            Object requestPayload,
+            Class<T> responseType) {
+        if (userId == null || rawIdempotencyKey == null || rawIdempotencyKey.isBlank()) {
+            return Optional.empty();
+        }
+        String key = validateKey(rawIdempotencyKey);
+        String requestHash = hashRequest(operation, requestPayload);
+
+        Optional<IdempotencyKey> existingOpt = idempotencyKeyRepository
+                .findByUserIdAndIdempotencyKey(userId, key);
+        if (existingOpt.isEmpty()) {
+            return Optional.empty();
+        }
+
+        IdempotencyKey existing = existingOpt.get();
+        if (!existing.getRequestHash().equals(requestHash)) {
+            throw new ConflictException(
+                    "Idempotency-Key was already used with a different request payload.");
+        }
+        if (!existing.isCompleted()) {
+            return Optional.empty();
+        }
+
+        T cached = objectMapper.readValue(existing.getResponseBody(), responseType);
+        return Optional.of(new IdempotentResult<>(existing.getHttpStatus(), cached, true));
     }
 
     public String hashRequest(String operation, Object requestPayload) {

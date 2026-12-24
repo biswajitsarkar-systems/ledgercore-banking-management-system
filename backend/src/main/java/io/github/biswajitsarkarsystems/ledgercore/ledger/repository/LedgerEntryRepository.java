@@ -33,6 +33,17 @@ public interface LedgerEntryRepository extends JpaRepository<LedgerEntry, Long> 
             """)
     List<LedgerEntry> findAllByTransactionIdWithAccount(@Param("transactionId") Long transactionId);
 
+    @Query("""
+            SELECT e
+            FROM LedgerEntry e
+            JOIN FETCH e.account
+            JOIN FETCH e.transaction
+            WHERE e.transaction.id IN :transactionIds
+            ORDER BY e.id ASC
+            """)
+    List<LedgerEntry> findAllByTransactionIdInWithAccount(
+            @Param("transactionIds") Collection<Long> transactionIds);
+
     @Query(
             value = """
                     SELECT e

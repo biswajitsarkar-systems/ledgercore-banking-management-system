@@ -1,5 +1,6 @@
 package io.github.biswajitsarkarsystems.ledgercore.account.dto;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import io.github.biswajitsarkarsystems.ledgercore.account.domain.Account;
 import io.github.biswajitsarkarsystems.ledgercore.account.domain.AccountStatus;
 import io.github.biswajitsarkarsystems.ledgercore.account.domain.AccountType;
@@ -30,6 +31,11 @@ public final class AccountDtos {
             BigDecimal dailyLimit) {
     }
 
+    public record UpdateAccountStatusRequest(
+            @NotNull(message = "Target account status is required")
+            AccountStatus status) {
+    }
+
     public record AccountResponse(
             Long id,
             String accountNumber,
@@ -37,7 +43,9 @@ public final class AccountDtos {
             AccountType type,
             String currency,
             AccountStatus status,
+            @JsonFormat(shape = JsonFormat.Shape.STRING)
             BigDecimal balance,
+            @JsonFormat(shape = JsonFormat.Shape.STRING)
             BigDecimal dailyLimit,
             Instant createdAt,
             Instant updatedAt) {

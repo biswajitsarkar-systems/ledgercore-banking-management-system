@@ -1,5 +1,6 @@
 package io.github.biswajitsarkarsystems.ledgercore.ledger.dto;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import io.github.biswajitsarkarsystems.ledgercore.account.domain.AccountType;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.domain.EntryDirection;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.domain.LedgerEntry;
@@ -73,6 +74,7 @@ public final class LedgerDtos {
             Long accountId,
             String accountNumber,
             EntryDirection direction,
+            @JsonFormat(shape = JsonFormat.Shape.STRING)
             BigDecimal amount,
             String currency,
             Instant createdAt) {
@@ -116,12 +118,32 @@ public final class LedgerDtos {
         }
     }
 
+    public record PagedTransactionsResponse(
+            List<TransactionResponse> content,
+            int page,
+            int size,
+            long totalElements,
+            int totalPages,
+            boolean last) {
+
+        public static PagedTransactionsResponse from(Page<TransactionResponse> pageData) {
+            return new PagedTransactionsResponse(
+                    pageData.getContent(),
+                    pageData.getNumber(),
+                    pageData.getSize(),
+                    pageData.getTotalElements(),
+                    pageData.getTotalPages(),
+                    pageData.isLast());
+        }
+    }
+
     public record AccountLedgerEntryResponse(
             Long entryId,
             Long transactionId,
             String referenceId,
             TransactionType transactionType,
             EntryDirection direction,
+            @JsonFormat(shape = JsonFormat.Shape.STRING)
             BigDecimal amount,
             String currency,
             String description,
@@ -165,8 +187,11 @@ public final class LedgerDtos {
             Long accountId,
             String accountNumber,
             AccountType accountType,
+            @JsonFormat(shape = JsonFormat.Shape.STRING)
             BigDecimal storedBalance,
+            @JsonFormat(shape = JsonFormat.Shape.STRING)
             BigDecimal ledgerComputedBalance,
+            @JsonFormat(shape = JsonFormat.Shape.STRING)
             BigDecimal discrepancy) {
     }
 
@@ -177,7 +202,9 @@ public final class LedgerDtos {
             long totalAccountsChecked,
             long totalTransactions,
             long totalLedgerEntries,
+            @JsonFormat(shape = JsonFormat.Shape.STRING)
             BigDecimal globalLedgerSignedSum,
+            @JsonFormat(shape = JsonFormat.Shape.STRING)
             BigDecimal globalAccountsBalanceSum,
             boolean globalLedgerZeroSum,
             boolean globalAccountsZeroSum,

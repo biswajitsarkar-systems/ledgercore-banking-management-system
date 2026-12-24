@@ -15,6 +15,7 @@ import io.github.biswajitsarkarsystems.ledgercore.user.domain.User;
 import io.github.biswajitsarkarsystems.ledgercore.user.domain.UserRole;
 import io.github.biswajitsarkarsystems.ledgercore.user.repository.UserRepository;
 import java.util.List;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -72,6 +73,31 @@ public class AccountService {
                 .orElseThrow(() -> new ResourceNotFoundException("Account not found."));
 
         return AccountResponse.from(account);
+    }
+
+    @Transactional
+    public AccountResponse updateAccountStatus(
+            Long accountId,
+            AccountStatus targetStatus,
+            AuthenticatedUser principal) {
+        if (targetStatus == null) {
+            throw new IllegalArgumentException("Target account status is required.");
+        }
+        return switch (targetStatus) {
+            case CLOSED -> closeAccount(accountId, principal);
+            case FROZEN -> {
+                if (principal.role() != UserRole.ADMIN) {
+                    throw new AccessDeniedException("Only administrators can freeze accounts.");
+                }
+                yield freezeAccount(accountId);
+            }
+            case ACTIVE -> {
+                if (principal.role() != UserRole.ADMIN) {
+                    throw new AccessDeniedException("Only administrators can unfreeze accounts.");
+                }
+                yield unfreezeAccount(accountId);
+            }
+        };
     }
 
     @Transactional

@@ -10,11 +10,13 @@ import io.github.biswajitsarkarsystems.ledgercore.ledger.domain.TransactionType;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.AccountLedgerEntryResponse;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.DepositRequest;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.PagedLedgerEntriesResponse;
+import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.PagedTransactionsResponse;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.TransactionResponse;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.TransferRequest;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.WithdrawalRequest;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.service.IdempotencyService.IdempotentResult;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.service.LedgerService;
+import io.github.biswajitsarkarsystems.ledgercore.ledger.service.TransactionSearchService;
 import io.github.biswajitsarkarsystems.ledgercore.security.AuthenticatedUser;
 import io.github.biswajitsarkarsystems.ledgercore.user.domain.UserRole;
 import java.math.BigDecimal;
@@ -35,13 +37,16 @@ class LedgerControllerTest {
     @Mock
     private LedgerService ledgerService;
 
+    @Mock
+    private TransactionSearchService transactionSearchService;
+
     private LedgerController controller;
     private AuthenticatedUser admin;
     private AuthenticatedUser customer;
 
     @BeforeEach
     void setUp() {
-        controller = new LedgerController(ledgerService);
+        controller = new LedgerController(ledgerService, transactionSearchService);
         admin = new AuthenticatedUser(2L, "admin", "admin@ledgercore.local", UserRole.ADMIN);
         customer = new AuthenticatedUser(10L, "biswajit", "biswajit@example.com", UserRole.CUSTOMER);
     }
@@ -87,6 +92,25 @@ class LedgerControllerTest {
         assertThat(tResp.getBody().referenceId()).isEqualTo("TXN-TRF-3");
         verify(ledgerService).withdraw(customer, wReq, "w-key");
         verify(ledgerService).transfer(customer, tReq, "t-key");
+    }
+
+    @Test
+    void searchTransactionsDelegatesAllFilters() {
+        Instant from = Instant.parse("2026-12-01T00:00:00Z");
+        Instant to = Instant.parse("2026-12-24T23:59:59Z");
+        PagedTransactionsResponse paged = new PagedTransactionsResponse(List.of(), 0, 20, 0, 0, true);
+
+        when(transactionSearchService.search(
+                customer, "rent", TransactionType.TRANSFER, 5L, from, to,
+                new BigDecimal("100.00"), new BigDecimal("5000.00"), 0, 20, "createdAt", "desc"))
+                .thenReturn(paged);
+
+        ResponseEntity<PagedTransactionsResponse> response = controller.searchTransactions(
+                customer, "rent", TransactionType.TRANSFER, 5L, from, to,
+                new BigDecimal("100.00"), new BigDecimal("5000.00"), 0, 20, "createdAt", "desc");
+
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(response.getBody()).isEqualTo(paged);
     }
 
     @Test

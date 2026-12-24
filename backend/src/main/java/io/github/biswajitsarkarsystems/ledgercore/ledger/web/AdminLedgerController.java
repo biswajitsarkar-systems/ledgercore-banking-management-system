@@ -47,7 +47,7 @@ public class AdminLedgerController {
                 .body(result.body());
     }
 
-    @GetMapping("/ledger/reconciliation")
+    @GetMapping({"/reconciliation", "/ledger/reconciliation"})
     public ResponseEntity<ReconciliationReportResponse> reconcileLedger() {
         return ResponseEntity.ok(ledgerReconciliationService.reconcile());
     }

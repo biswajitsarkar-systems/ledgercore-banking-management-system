@@ -1,15 +1,20 @@
 package io.github.biswajitsarkarsystems.ledgercore.ledger.web;
 
+import io.github.biswajitsarkarsystems.ledgercore.ledger.domain.TransactionType;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.AccountLedgerEntryResponse;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.DepositRequest;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.PagedLedgerEntriesResponse;
+import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.PagedTransactionsResponse;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.TransactionResponse;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.TransferRequest;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.WithdrawalRequest;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.service.IdempotencyService.IdempotentResult;
 import io.github.biswajitsarkarsystems.ledgercore.ledger.service.LedgerService;
+import io.github.biswajitsarkarsystems.ledgercore.ledger.service.TransactionSearchService;
 import io.github.biswajitsarkarsystems.ledgercore.security.AuthenticatedUser;
 import jakarta.validation.Valid;
+import java.math.BigDecimal;
+import java.time.Instant;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.ResponseEntity;
@@ -33,9 +38,13 @@ public class LedgerController {
     private static final int MAX_PAGE_SIZE = 100;
 
     private final LedgerService ledgerService;
+    private final TransactionSearchService transactionSearchService;
 
-    public LedgerController(LedgerService ledgerService) {
+    public LedgerController(
+            LedgerService ledgerService,
+            TransactionSearchService transactionSearchService) {
         this.ledgerService = ledgerService;
+        this.transactionSearchService = transactionSearchService;
     }
 
     @PostMapping("/deposits")
@@ -64,6 +73,24 @@ public class LedgerController {
             @Valid @RequestBody TransferRequest request) {
         IdempotentResult<TransactionResponse> result = ledgerService.transfer(principal, request, idempotencyKey);
         return toIdempotentResponse(result);
+    }
+
+    @GetMapping("/transactions")
+    public ResponseEntity<PagedTransactionsResponse> searchTransactions(
+            @AuthenticationPrincipal AuthenticatedUser principal,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) TransactionType type,
+            @RequestParam(required = false) Long accountId,
+            @RequestParam(required = false) Instant from,
+            @RequestParam(required = false) Instant to,
+            @RequestParam(required = false) BigDecimal minAmount,
+            @RequestParam(required = false) BigDecimal maxAmount,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "createdAt") String sortBy,
+            @RequestParam(defaultValue = "desc") String sortDir) {
+        return ResponseEntity.ok(transactionSearchService.search(
+                principal, q, type, accountId, from, to, minAmount, maxAmount, page, size, sortBy, sortDir));
     }
 
     @GetMapping("/transactions/{transactionId}")

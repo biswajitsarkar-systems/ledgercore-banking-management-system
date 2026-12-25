@@ -23,6 +23,50 @@ class RateLimitFilterTest {
     }
 
     @Test
+    void loginRateLimitIgnoresSpoofedForwardedForFromUntrustedRemoteAddr() throws Exception {
+        RateLimitFilter filter = new RateLimitFilter(true, 2, 60, 5, 60);
+
+        for (int i = 1; i <= 2; i++) {
+            MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/v1/auth/login");
+            req.setRemoteAddr("203.0.113.10");
+            req.addHeader("X-Forwarded-For", "198.51.100." + i);
+            MockHttpServletResponse res = new MockHttpServletResponse();
+            filter.doFilter(req, res, new MockFilterChain());
+            assertThat(res.getStatus()).isEqualTo(200);
+        }
+
+        MockHttpServletRequest blockedReq = new MockHttpServletRequest("POST", "/api/v1/auth/login");
+        blockedReq.setRemoteAddr("203.0.113.10");
+        blockedReq.addHeader("X-Forwarded-For", "198.51.100.99");
+        MockHttpServletResponse blockedRes = new MockHttpServletResponse();
+        filter.doFilter(blockedReq, blockedRes, new MockFilterChain());
+
+        assertThat(blockedRes.getStatus()).isEqualTo(429);
+    }
+
+    @Test
+    void loginRateLimitUsesRightmostForwardedForFromTrustedProxy() throws Exception {
+        RateLimitFilter filter = new RateLimitFilter(true, 2, 60, 5, 60);
+
+        for (int i = 1; i <= 2; i++) {
+            MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/v1/auth/login");
+            req.setRemoteAddr("172.18.0.5");
+            req.addHeader("X-Forwarded-For", "198.51.100." + i + ", 203.0.113.50");
+            MockHttpServletResponse res = new MockHttpServletResponse();
+            filter.doFilter(req, res, new MockFilterChain());
+            assertThat(res.getStatus()).isEqualTo(200);
+        }
+
+        MockHttpServletRequest blockedReq = new MockHttpServletRequest("POST", "/api/v1/auth/login");
+        blockedReq.setRemoteAddr("172.18.0.5");
+        blockedReq.addHeader("X-Forwarded-For", "198.51.100.99, 203.0.113.50");
+        MockHttpServletResponse blockedRes = new MockHttpServletResponse();
+        filter.doFilter(blockedReq, blockedRes, new MockFilterChain());
+
+        assertThat(blockedRes.getStatus()).isEqualTo(429);
+    }
+
+    @Test
     void loginEndpointReturns429WithRetryAfterWhenCapacityExhausted() throws Exception {
         RateLimitFilter filter = new RateLimitFilter(true, 2, 60, 5, 60);
 

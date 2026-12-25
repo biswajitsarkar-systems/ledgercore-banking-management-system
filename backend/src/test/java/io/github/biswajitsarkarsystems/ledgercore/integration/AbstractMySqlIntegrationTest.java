@@ -14,7 +14,7 @@ public abstract class AbstractMySqlIntegrationTest {
             .withDatabaseName("ledgercore_test")
             .withUsername("ledgercore_test")
             .withPassword("ledgercore_test_pass")
-            .withCommand("--default-time-zone=+00:00");
+            .withCommand("--default-time-zone=+00:00", "--log-bin-trust-function-creators=1");
 
     static {
         MYSQL.start();

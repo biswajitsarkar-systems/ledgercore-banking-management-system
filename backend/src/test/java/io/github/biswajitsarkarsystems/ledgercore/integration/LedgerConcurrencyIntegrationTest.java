@@ -1,6 +1,7 @@
 package io.github.biswajitsarkarsystems.ledgercore.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.biswajitsarkarsystems.ledgercore.account.domain.Account;
 import io.github.biswajitsarkarsystems.ledgercore.account.domain.AccountType;
@@ -40,7 +41,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
-
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
 class LedgerConcurrencyIntegrationTest extends AbstractMySqlIntegrationTest {
 
     @Autowired
@@ -57,6 +59,9 @@ class LedgerConcurrencyIntegrationTest extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private LedgerReconciliationService ledgerReconciliationService;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Test
     void oppositeDirectionConcurrentTransfersHaveZeroDeadlocksAndPreserveExactBalances() throws Exception {
@@ -297,6 +302,32 @@ class LedgerConcurrencyIntegrationTest extends AbstractMySqlIntegrationTest {
         assertThat(balanceOf(accA.id())).isEqualByComparingTo("5000.0000");
         assertThat(balanceOf(accB.id())).isEqualByComparingTo("0.0000");
         assertGlobalLedgerBalanced();
+    }
+
+    @Test
+    void ledgerEntriesTriggersRejectDirectUpdateAndDeleteAtDatabaseLevel() {
+        AuthenticatedUser admin = createUser(UserRole.ADMIN);
+        AuthenticatedUser customer = createUser(UserRole.CUSTOMER);
+
+        AccountResponse acc = accountService.createAccount(
+                customer.id(), new CreateAccountRequest(AccountType.CHECKING));
+
+        TransactionResponse deposit = ledgerOperationFacade.deposit(
+                admin,
+                new DepositRequest(acc.id(), new BigDecimal("500.0000"), "Immutability trigger check"),
+                newKey("imm-dep")).body();
+
+        Long entryId = deposit.entries().get(0).id();
+
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                "UPDATE ledger_entries SET amount = 999.0000 WHERE id = ?", entryId))
+                .isInstanceOf(DataAccessException.class)
+                .hasMessageContaining("append-only");
+
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                "DELETE FROM ledger_entries WHERE id = ?", entryId))
+                .isInstanceOf(DataAccessException.class)
+                .hasMessageContaining("append-only");
     }
 
     private AuthenticatedUser createUser(UserRole role) {

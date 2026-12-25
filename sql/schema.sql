@@ -154,3 +154,18 @@ INSERT INTO accounts (account_number, owner_user_id, type, currency, status, bal
 SELECT 'SYS-INR-CASH-0001', u.id, 'SYSTEM_CASH', 'INR', 'ACTIVE', 0.0000, 0.0000, 0
 FROM users u
 WHERE u.username = 'system';
+
+-- ============================================================
+-- Append-Only Immutability Guards on ledger_entries (Flyway V2)
+-- ============================================================
+CREATE TRIGGER trg_ledger_entries_no_update
+BEFORE UPDATE ON ledger_entries
+FOR EACH ROW
+    SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'ledger_entries is append-only; UPDATE is prohibited.';
+
+CREATE TRIGGER trg_ledger_entries_no_delete
+BEFORE DELETE ON ledger_entries
+FOR EACH ROW
+    SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'ledger_entries is append-only; DELETE is prohibited.';

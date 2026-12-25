@@ -297,6 +297,37 @@ class LedgerServiceTest {
     }
 
     @Test
+    void adminCannotTransferFromAnotherUsersAccount() {
+        stubIdempotencyPassthrough();
+
+        when(userRepository.findById(2L)).thenReturn(Optional.of(adminUser));
+        when(accountRepository.findLockedAllByIdInOrderByIdAsc(List.of(5L, 10L)))
+                .thenReturn(List.of(accountB, accountA));
+
+        assertThatThrownBy(() -> ledgerService.transfer(
+                adminPrincipal,
+                new TransferRequest(10L, 5L, new BigDecimal("50.00"), "Admin transfer blocked"),
+                "trf-key-admin-unauth"))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void adminCannotWithdrawFromAnotherUsersAccount() {
+        stubIdempotencyPassthrough();
+
+        when(userRepository.findById(2L)).thenReturn(Optional.of(adminUser));
+        when(accountRepository.findIdByType(AccountType.SYSTEM_CASH)).thenReturn(Optional.of(1L));
+        when(accountRepository.findLockedAllByIdInOrderByIdAsc(List.of(1L, 10L)))
+                .thenReturn(List.of(systemCash, accountA));
+
+        assertThatThrownBy(() -> ledgerService.withdraw(
+                adminPrincipal,
+                new WithdrawalRequest(10L, new BigDecimal("50.00"), "Admin withdrawal blocked"),
+                "wdr-key-admin-unauth"))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
     void transferRejectsSameSourceAndDestinationAccount() {
         assertThatThrownBy(() -> ledgerService.transfer(
                 customerPrincipal,

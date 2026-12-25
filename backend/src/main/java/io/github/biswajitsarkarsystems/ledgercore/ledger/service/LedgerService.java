@@ -242,7 +242,7 @@ public class LedgerService {
         Account sourceAccount = requireLocked(locked, sourceAccountId, "Source account not found.");
         Account systemCash = requireLocked(locked, systemCashId, "SYSTEM_CASH account not found.");
 
-        enforceOwnershipOrAdmin(sourceAccount, principal);
+        enforceOwnership(sourceAccount, principal);
         validateOperationalCustomerAccount(sourceAccount, "Source account");
         enforceDailyOutboundLimit(sourceAccount, amount);
 
@@ -274,7 +274,7 @@ public class LedgerService {
         Account sourceAccount = requireLocked(locked, sourceAccountId, "Source account not found.");
         Account destinationAccount = requireLocked(locked, destinationAccountId, "Destination account not found.");
 
-        enforceOwnershipOrAdmin(sourceAccount, principal);
+        enforceOwnership(sourceAccount, principal);
         validateOperationalCustomerAccount(sourceAccount, "Source account");
         validateOperationalCustomerAccount(destinationAccount, "Destination account");
         enforceDailyOutboundLimit(sourceAccount, amount);
@@ -324,8 +324,8 @@ public class LedgerService {
                 .orElseThrow(() -> new UnauthorizedException("Authenticated user account was not found or disabled."));
     }
 
-    private void enforceOwnershipOrAdmin(Account account, AuthenticatedUser principal) {
-        if (principal.role() != UserRole.ADMIN && !account.getOwner().getId().equals(principal.id())) {
+    private void enforceOwnership(Account account, AuthenticatedUser principal) {
+        if (!account.getOwner().getId().equals(principal.id())) {
             throw new ResourceNotFoundException("Source account not found.");
         }
     }

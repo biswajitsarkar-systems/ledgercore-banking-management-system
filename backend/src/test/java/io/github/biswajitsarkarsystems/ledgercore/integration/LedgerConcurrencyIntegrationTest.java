@@ -78,21 +78,21 @@ class LedgerConcurrencyIntegrationTest extends AbstractMySqlIntegrationTest {
                 new DepositRequest(accB.id(), new BigDecimal("10000.0000"), "Seed B"),
                 newKey("seed-b"));
 
-        int transfersPerDirection = 8;
+        int transfersPerDirection = 50;
         List<Callable<Void>> tasks = new ArrayList<>();
         for (int i = 0; i < transfersPerDirection; i++) {
             final int idx = i;
             tasks.add(() -> {
                 ledgerOperationFacade.transfer(
                         customerA,
-                        new TransferRequest(accA.id(), accB.id(), new BigDecimal("100.0000"), "A->B #" + idx),
+                        new TransferRequest(accA.id(), accB.id(), new BigDecimal("10.0000"), "A->B #" + idx),
                         newKey("a-to-b-" + idx));
                 return null;
             });
             tasks.add(() -> {
                 ledgerOperationFacade.transfer(
                         customerB,
-                        new TransferRequest(accB.id(), accA.id(), new BigDecimal("75.0000"), "B->A #" + idx),
+                        new TransferRequest(accB.id(), accA.id(), new BigDecimal("7.5000"), "B->A #" + idx),
                         newKey("b-to-a-" + idx));
                 return null;
             });
@@ -101,9 +101,9 @@ class LedgerConcurrencyIntegrationTest extends AbstractMySqlIntegrationTest {
         List<Throwable> errors = runConcurrently(tasks);
         assertThat(errors).isEmpty();
 
-        // Net change: A = 10000 - (8 * 100) + (8 * 75) = 9800.0000; B = 10000 + 800 - 600 = 10200.0000
-        assertThat(balanceOf(accA.id())).isEqualByComparingTo("9800.0000");
-        assertThat(balanceOf(accB.id())).isEqualByComparingTo("10200.0000");
+        // Net change: A = 10000 - (50 * 10) + (50 * 7.5) = 9875.0000; B = 10000 + 500 - 375 = 10125.0000
+        assertThat(balanceOf(accA.id())).isEqualByComparingTo("9875.0000");
+        assertThat(balanceOf(accB.id())).isEqualByComparingTo("10125.0000");
         assertGlobalLedgerBalanced();
     }
 
@@ -354,7 +354,7 @@ class LedgerConcurrencyIntegrationTest extends AbstractMySqlIntegrationTest {
             List<Throwable> errors = new ArrayList<>();
             for (Future<Void> future : futures) {
                 try {
-                    future.get(30, TimeUnit.SECONDS);
+                    future.get(60, TimeUnit.SECONDS);
                 } catch (Exception ex) {
                     errors.add(ex.getCause() != null ? ex.getCause() : ex);
                 }

@@ -1,257 +1,378 @@
-# LedgerCore — Double-Entry Banking Management System
+<div align="center">
 
-A full-stack core banking and double-entry ledger engine built with **Java 21**, **Spring Boot 4.1**, **MySQL 8.4 LTS**, **Flyway**, **React 19**, **TypeScript**, and **Docker Compose**.
+# 🏦 LedgerCore
 
-LedgerCore models real-world financial integrity primitives: every balance change is backed by immutable double-entry postings (`DEBIT` / `CREDIT`), deadlock-free sorted pessimistic locks, single-transaction idempotency enforcement, compensating reversals, and real-time zero-sum reconciliation audited against MySQL 8.4.
+### Every rupee has two sides. Both are recorded. Neither can be edited.
+
+**A full-stack core banking and double-entry ledger engine**
+
+[![CI](https://github.com/biswajitsarkar-systems/ledgercore-banking-management-system/actions/workflows/ci.yml/badge.svg)](https://github.com/biswajitsarkar-systems/ledgercore-banking-management-system/actions/workflows/ci.yml)
+![Java](https://img.shields.io/badge/Java-21_LTS-ED8B00?logo=openjdk&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring_Boot-4.1-6DB33F?logo=springboot&logoColor=white)
+![MySQL](https://img.shields.io/badge/MySQL-8.4_LTS-4479A1?logo=mysql&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+
+[**🚀 Quick Start**](#-quick-start) · [**🛡️ Guarantees**](#-six-guarantees) · [**🗺️ Architecture**](#-architecture) · [**📸 Screenshots**](#-screenshots) · [**🔌 API**](#-api)
+
+</div>
 
 ---
 
-## Core Engineering Highlights
+## 📒 The Idea in 10 Seconds
 
-* **Strict Double-Entry Accounting (`DECIMAL(19,4)` INR):** Every `DEPOSIT`, `WITHDRAWAL`, `TRANSFER`, and `REVERSAL` writes balanced `DEBIT` and `CREDIT` rows into an append-only `ledger_entries` journal alongside a `SYSTEM_CASH` vault account. Global ledger sum and global accounts sum stay mathematically at `₹0.0000`.
-* **Deadlock-Free Concurrency Control:** Multi-account money movement acquires `PESSIMISTIC_WRITE` (`SELECT ... FOR UPDATE`) locks in deterministic ascending `account_id` order, preventing circular deadlocks and lost updates under parallel load.
-* **Single-Transaction Idempotency:** All money-movement endpoints require an `Idempotency-Key` header. Retries with the same key and payload replay the original response (`Idempotency-Replayed: true`), while payload mismatches fail fast with `409 Conflict`.
-* **Compensating Reversals & Audit Trail:** Ledger history is never mutated or deleted. Admin reversals post inverse compensating entries guarded by a database `UNIQUE` constraint on `reverses_transaction_id` to block double reversals.
-* **Hardened Authentication & RBAC:** Short-lived JWT access tokens kept strictly in memory on the frontend, paired with `HttpOnly`, `SameSite=Strict` rotating refresh token cookies (`lc_refresh_token`) and role-based access control (`CUSTOMER` / `ADMIN`).
-* **Real-Time Reconciliation Engine:** On-demand admin audit endpoint (`GET /api/v1/admin/ledger/reconciliation`) checks global ledger zero-sum, global account balance zero-sum, and compares every account's stored balance against the sum of its ledger entries.
-* **RFC 7807 Problem Details:** Consistent `application/problem+json` error contracts across validation, security, concurrency, and domain business rules (`400`, `401`, `403`, `404`, `409`, `422`).
-* **Real MySQL 8.4 Concurrency Proof:** Integration test suite runs against an actual **Testcontainers MySQL 8.4** instance, validating concurrent overdraft prevention, opposing-direction transfer deadlock freedom, parallel idempotency races, daily limit enforcement, and double-reversal blocking.
+A ₹500 transfer is not just "minus here, plus there". It is a permanent pair of journal entries:
+
+| Account | Entry | Amount |
+| :--- | :---: | ---: |
+| Sender | 🔴 `DEBIT` | ₹500.0000 |
+| Receiver | 🟢 `CREDIT` | ₹500.0000 |
+| **Net difference** | ⚖️ | **₹0.0000** |
+
+> [!IMPORTANT]
+> Ledger rows are **append-only**. MySQL triggers reject `UPDATE` and `DELETE`. Mistakes are fixed with a compensating reversal, never by rewriting history.
 
 ---
 
-## System Architecture
+## 🛡️ Six Guarantees
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### ⚖️ Balanced Books
+Deposits, withdrawals, transfers and reversals write matching `DEBIT` / `CREDIT` rows in `DECIMAL(19,4)` INR, paired with a `SYSTEM_CASH` vault where needed. Global sums stay at `₹0.0000`.
+
+</td>
+<td width="50%" valign="top">
+
+### 🔒 Deadlock-Free Locking
+`SELECT ... FOR UPDATE` in ascending `account_id` order at `READ_COMMITTED`. InnoDB `1213` retries happen outside `@Transactional`.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### 🔁 Safe Retries
+`Idempotency-Key` + SHA-256 request hash, in the same transaction as the money. Same payload replays the response; a changed payload gets `409`.
+
+</td>
+<td valign="top">
+
+### ↩️ Audited Reversals
+Admin-only inverse entries. No double reversal, no reversing a reversal. Allowed from `FROZEN` accounts; `409` if the beneficiary lacks balance.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### 🕛 IST Daily Limits
+Timestamps stored in UTC. Outbound limits (transfers + withdrawals) follow `Asia/Kolkata` midnight, checked after locking the sender row.
+
+</td>
+<td valign="top">
+
+### 🔐 Hardened Access
+In-memory JWT, rotating `HttpOnly; SameSite=Strict` refresh cookie, Web Locks tab coordination, RBAC, and Bucket4j rate limiting with IP-spoofing protection.
+
+</td>
+</tr>
+</table>
+
+> [!NOTE]
+> **Proven on real MySQL 8.4** with Testcontainers: 100-thread bidirectional transfers (`50 A→B` + `50 B→A`), overdraft prevention, atomic daily limits, same-key idempotency recovery, reversal races and trigger rejection.
+
+Admins can deposit, freeze, set limits and reverse. **Only the account owner** can transfer or withdraw. Startup fails on weak or placeholder secrets, and health details are visible to `ADMIN` only.
+
+---
+
+## 🗺️ Architecture
 
 ```mermaid
 flowchart LR
-    Browser["Browser SPA<br/>React 19 + TypeScript"]
-    Nginx["Nginx Reverse Proxy<br/>Container :80 -> Host :5173"]
-    Backend["Spring Boot 4.1 API<br/>Java 21 / Spring Security / JPA<br/>Container :8080 -> Host :8081"]
-    Flyway["Flyway Migrations<br/>Versioned SQL Schema"]
-    MySQL[("MySQL 8.4 LTS<br/>InnoDB / Row Locks<br/>DECIMAL(19,4)")]
+    B["🖥️ React 19 SPA"] -->|"same-origin + HttpOnly cookie"| N["🚪 Nginx<br/>:5173 → :80"]
+    N -->|"/api/* and /actuator/health"| S["⚙️ Spring Boot API<br/>:8080"]
+    S -->|"ACID tx + row locks"| D[("🗄️ MySQL 8.4")]
+    S -->|"startup migration"| F["📜 Flyway"]
+    F --> D
 
-    Browser -->|"HTTPS/HTTP + HttpOnly Cookie"| Nginx
-    Nginx -->|"Static Assets (/)"| Browser
-    Nginx -->|"/api/* & /actuator/health"| Backend
-    Backend -->|"Startup Schema Verification"| Flyway
-    Flyway --> MySQL
-    Backend -->|"SELECT ... FOR UPDATE + ACID Tx"| MySQL
+    classDef ui fill:#dbeafe,stroke:#2563eb,color:#111
+    classDef app fill:#dcfce7,stroke:#16a34a,color:#111
+    classDef db fill:#fef3c7,stroke:#d97706,color:#111
+    class B,N ui
+    class S,F app
+    class D db
 ```
 
-### Atomic Double-Entry Transfer Flow
+### 💸 Journey of a Transfer
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant C as Client (React / Postman)
+    participant C as Client
     participant API as LedgerController
-    participant Svc as LedgerService (@Transactional)
-    participant DB as MySQL 8.4 (InnoDB)
+    participant F as OperationFacade
+    participant S as LedgerService
+    participant DB as MySQL
 
-    C->>API: POST /api/v1/transfers (Bearer JWT + Idempotency-Key)
-    API->>Svc: transfer(userId, request, idempotencyKey)
-    Svc->>DB: Check idempotency_keys (key + payload hash)
-    alt Replay with matching payload
-        DB-->>Svc: Existing transaction snapshot
-        Svc-->>C: 201 Created (Idempotency-Replayed: true)
+    C->>API: POST /api/v1/transfers + Idempotency-Key
+    API->>F: transfer()
+    F->>S: fresh transaction (deadlock retry)
+    S->>DB: check idempotency key + request hash
+    alt Same request seen before
+        DB-->>S: saved response
+        S-->>C: 201 (Idempotency-Replayed: true)
     else New request
-        Svc->>DB: SELECT * FROM accounts WHERE id IN (minId, maxId) ORDER BY id ASC FOR UPDATE
-        Svc->>Svc: Validate ownership, ACTIVE status, balance >= amount, daily limit
-        Svc->>DB: INSERT transactions (TRANSFER)
-        Svc->>DB: INSERT ledger_entries (DEBIT source, CREDIT destination)
-        Svc->>DB: UPDATE accounts SET balance = balance ± amount
-        Svc->>DB: INSERT idempotency_keys (stored response)
-        DB-->>Svc: COMMIT (All-or-Nothing)
-        Svc-->>C: 201 Created (TransactionResponse + 2 balanced entries)
+        S->>DB: lock both accounts in id order
+        S->>S: owner, status, IST limit, balance
+        S->>DB: transaction + DEBIT/CREDIT + balances
+        S->>DB: save response
+        DB-->>S: COMMIT
+        S-->>C: 201 Created
     end
 ```
 
+More diagrams (ER, UML): [`docs/diagrams/`](docs/diagrams/)
+
 ---
 
-## Tech Stack
+## 🧭 Evaluator Quick-Map
 
-| Layer | Technologies |
+| Looking for… | Go to |
 | :--- | :--- |
-| **Backend** | Java 21, Spring Boot 4.1, Spring Web, Spring Data JPA (Hibernate), Spring Security, Bean Validation, Spring Actuator |
-| **Database & Migrations** | MySQL 8.4 LTS (strict SQL mode, UTC), Flyway |
-| **Frontend** | React 19, TypeScript, Vite 6, Custom CSS Design System, Nginx 1.27 |
-| **Testing & QA** | JUnit 5, Spring Boot Test, Testcontainers (MySQL 8.4), Postman Automated E2E Suite (25 assertions) |
-| **API Docs & DevOps** | OpenAPI 3.1 (`docs/openapi.yaml`), Multi-stage Dockerfiles, Docker Compose, GitHub Actions CI |
+| ⚙️ Engine & locking | `backend/src/main/java/.../ledger/service/LedgerService.java`, `LedgerOperationFacade.java` |
+| 🔁 Idempotency & reversals | `.../ledger/service/IdempotencyService.java`, `LedgerReversalService.java` |
+| ⚖️ Reconciliation | `.../ledger/service/LedgerReconciliationService.java` |
+| 🔐 Security | `.../security/SecurityConfig.java`, `JwtService.java`, `RateLimitFilter.java` |
+| 🗄️ Schema & triggers | `backend/src/main/resources/db/migration/`, `sql/schema.sql` |
+| 🧵 Concurrency proof | `backend/src/test/java/.../integration/LedgerConcurrencyIntegrationTest.java` |
+| 🖥️ Token refresh & proxy | `frontend/src/api/axiosClient.ts`, `frontend/src/context/AuthContext.tsx`, `frontend/nginx.conf` |
+| 🧪 Frontend tests | `frontend/src/**/*.test.ts`, `frontend/e2e/banking-flow.spec.ts` |
+| 📘 API spec & diagrams | `docs/openapi.yaml`, `docs/diagrams/` |
+| 📮 Postman suite | `postman/` |
+| 🔄 CI pipeline | `.github/workflows/ci.yml` |
 
 ---
 
-## Repository Structure
+## 🧰 Tech Stack
+
+| Layer | Tools |
+| :--- | :--- |
+| **Backend** | Java 21, Spring Boot 4.1, Spring Security 7, Spring Data JPA, Bean Validation, Actuator, Bucket4j |
+| **Database** | MySQL 8.4 LTS (strict mode, UTC), Flyway |
+| **Frontend** | React 19, TypeScript, Vite, Tailwind CSS v4, shadcn/ui, TanStack Query & Table, React Hook Form + Zod, decimal.js, Axios, Recharts, Nginx |
+| **Testing** | JUnit 5, Mockito, Testcontainers, Vitest, Playwright, Postman |
+| **DevOps** | OpenAPI 3.1, multi-stage Docker, Docker Compose, GitHub Actions |
+
+---
+
+## 🚀 Quick Start
+
+**You need:** Docker Desktop with Compose v2.
+
+**1️⃣ Clone**
+```powershell
+git clone https://github.com/biswajitsarkar-systems/ledgercore-banking-management-system.git
+cd ledgercore-banking-management-system
+Copy-Item .env.example .env
+```
+
+**2️⃣ Set secrets** in `.env`: `JWT_SECRET`, `APP_BOOTSTRAP_ADMIN_PASSWORD`, `MYSQL_PASSWORD`. Generate a JWT secret:
+```powershell
+$b = New-Object byte[] 32
+[System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+[Convert]::ToBase64String($b)
+```
+
+> [!WARNING]
+> The backend will not start if `JWT_SECRET` or the admin password is blank, too short, or contains `replace_with`, `change_me` or `changeme`.
+
+**3️⃣ Launch**
+```powershell
+docker compose up --build -d
+docker compose ps
+```
+
+**4️⃣ Open**
+- 🌐 App: `http://localhost:5173`
+- 💚 Health: `http://localhost:5173/actuator/health`
+- 👤 Sign in with `APP_BOOTSTRAP_ADMIN_EMAIL` and `APP_BOOTSTRAP_ADMIN_PASSWORD`, or register as a customer.
+
+**Stop** (data is kept): `docker compose down`
+
+<details>
+<summary><b>🔥 Local development with hot reload</b></summary>
+
+Needs JDK 21+, Maven 3.9+, Node.js 22 LTS and Docker Desktop.
+
+```powershell
+docker compose up -d mysql
+mvn -f backend\pom.xml spring-boot:run
+# in a second terminal
+npm --prefix frontend install
+npm --prefix frontend run dev
+```
+
+</details>
+
+---
+
+## 📸 Screenshots
+
+<table>
+<tr>
+<td width="50%" align="center"><img src="docs/screenshots/03-customer-workspace.png" alt="Customer workspace"/><br/><b>👤 Customer Workspace</b></td>
+<td width="50%" align="center"><img src="docs/screenshots/04-admin-console.png" alt="Admin console"/><br/><b>🛠️ Admin Control Center</b></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/01-ci-green.png" alt="CI pipeline passing"/><br/><b>✅ 4-Job CI Pipeline</b></td>
+<td align="center"><img src="docs/screenshots/02-postman-e2e.png" alt="Postman suite passing"/><br/><b>📮 Postman E2E: 25/25</b></td>
+</tr>
+</table>
+
+---
+
+## 🔌 API
+
+Full contract: [`docs/openapi.yaml`](docs/openapi.yaml) · 🔑 = `Idempotency-Key` required
+
+<details>
+<summary><b>👤 Auth, profile and health</b></summary>
+
+| Endpoint | Access |
+| :--- | :--- |
+| `POST /api/v1/auth/register` | Public (always `CUSTOMER`) |
+| `POST /api/v1/auth/login` | Public, rate-limited |
+| `POST /api/v1/auth/refresh` | Refresh cookie |
+| `POST /api/v1/auth/logout` | Refresh cookie |
+| `GET` / `PATCH /api/v1/users/me` | Authenticated |
+| `GET /actuator/health` | Public; components for `ADMIN` |
+
+</details>
+
+<details>
+<summary><b>💰 Accounts and money movement</b></summary>
+
+| Endpoint | Access |
+| :--- | :--- |
+| `POST` / `GET /api/v1/accounts` | Authenticated |
+| `GET /api/v1/accounts/{accountId}` | Owner / `ADMIN` |
+| `POST /api/v1/accounts/{accountId}/close` | Owner (zero balance) / `ADMIN` |
+| 🔑 `POST /api/v1/deposits` | `ADMIN` |
+| 🔑 `POST /api/v1/withdrawals` | Owner only |
+| 🔑 `POST /api/v1/transfers` | Owner only, rate-limited |
+| `GET /api/v1/transactions` | Own; all for `ADMIN` |
+| `GET /api/v1/transactions/{transactionId}` | Participant / `ADMIN` |
+| `GET /api/v1/accounts/{accountId}/ledger-entries` | Owner / `ADMIN` |
+| `GET /api/v1/dashboard/stats` | Authenticated |
+
+</details>
+
+<details>
+<summary><b>🛠️ Admin only</b></summary>
+
+| Endpoint | Purpose |
+| :--- | :--- |
+| `GET /api/v1/admin/accounts?status=...` | List accounts |
+| `POST /api/v1/admin/accounts/{accountId}/freeze` | Freeze |
+| `POST /api/v1/admin/accounts/{accountId}/unfreeze` | Unfreeze |
+| `PATCH /api/v1/admin/accounts/{accountId}/daily-limit` | Change limit |
+| 🔑 `POST /api/v1/admin/transactions/{transactionId}/reverse` | Reverse |
+| `GET /api/v1/admin/ledger/reconciliation` | Reconcile |
+
+</details>
+
+---
+
+## 🧪 Testing: 4 Layers
+
+| Layer | What it checks | Command |
+| :--- | :--- | :--- |
+| 1️⃣ **Unit** (JUnit 5, Mockito) | Invariants, secrets, rate limits, owner rules, idempotency, reversals | `mvn -f backend\pom.xml clean verify` |
+| 2️⃣ **Integration** (MySQL 8.4) | Concurrency, limits, races, triggers | `mvn -f backend\pom.xml test "-Dtest.excludedGroups=" "-Dgroups=integration"` |
+| 3️⃣ **Frontend** (Vitest) | Decimal precision, Zod rules, idempotency keys | `npm --prefix frontend run test` |
+| 4️⃣ **UI E2E** (Playwright, mocked API) | Login → Transfer → Ledger drawer | `npm --prefix frontend run test:e2e` |
+| 5️⃣**Live E2E** (Postman) | 25 assertions on the running stack | Collection Runner with files in `postman/` |
+
+---
+
+## 🤔 Why It's Built This Way
+
+<details>
+<summary><b>Why cache balances if there is a journal?</b></summary>
+
+Balance reads stay `O(1)` and the journal keeps the full audit trail. Both update in one locked transaction, and admin reconciliation checks for drift.
+</details>
+
+<details>
+<summary><b>Why pessimistic locking?</b></summary>
+
+With heavy contention on the same accounts, ordered row locks serialize cleanly and avoid optimistic-retry storms.
+</details>
+
+<details>
+<summary><b>Why database triggers?</b></summary>
+
+They protect the ledger even from direct SQL. Trade-off: with binary logging, migration needs `--log-bin-trust-function-creators=1` or `SUPER`.
+</details>
+
+<details>
+<summary><b>Why one transaction for idempotency?</b></summary>
+
+A crash rolls everything back, so no key stays stuck "in progress". Colliding duplicates read the committed response in a `REQUIRES_NEW` transaction.
+</details>
+
+<details>
+<summary><b>Why can't admins move customer money?</b></summary>
+
+Separation of duties. Admins govern accounts and issue audited reversals, but cannot transfer or withdraw customer funds.
+</details>
+
+<details>
+<summary><b>Why in-memory rate limiting?</b></summary>
+
+No Redis needed on a single node; returns `429` with `Retry-After`. Multiple instances would need a shared store.
+</details>
+
+<details>
+<summary><b>Why an Nginx same-origin proxy?</b></summary>
+
+It keeps `SameSite=Strict` cookies first-party. An internet deployment needs HTTPS for `Secure` cookies and the Web Locks API.
+</details>
+
+---
+
+<details>
+<summary><b>📁 Repository structure</b></summary>
 
 ```text
 ledgercore-banking-management-system/
-├── backend/
-│   ├── Dockerfile                      # Multi-stage Maven + Temurin 21 JRE (non-root)
-│   ├── pom.xml
-│   └── src/
-│       ├── main/java/.../ledgercore/
-│       │   ├── account/                # Account lifecycle, freeze/unfreeze, daily limits
-│       │   ├── auth/                   # Register, login, HttpOnly cookie rotation, logout
-│       │   ├── common/                 # RFC 7807 GlobalExceptionHandler & domain exceptions
-│       │   ├── ledger/                 # Double-entry engine, idempotency, reversal, reconciliation
-│       │   ├── security/               # JWT provider, filter chain, CORS, RBAC
-│       │   └── user/                   # User domain, profile endpoints, bootstrap admin seeder
-│       ├── main/resources/db/migration/# Flyway SQL migrations (MySQL 8.4)
-│       └── test/                       # Unit + Testcontainers MySQL 8.4 concurrency tests
-├── frontend/
-│   ├── Dockerfile                      # Multi-stage Node 22 build + Nginx 1.27 runtime
-│   ├── nginx.conf                      # Same-origin /api & /actuator reverse proxy + SPA fallback
-│   └── src/
-│       ├── api/httpClient.ts           # Typed API client with silent 401 cookie refresh
-│       ├── context/AuthContext.tsx     # In-memory JWT + session restore
-│       └── components/                 # AuthScreen, CustomerWorkspace, AdminWorkspace
-├── docs/
-│   ├── openapi.yaml                    # OpenAPI 3.1 contract (22 endpoints)
-│   ├── postman/                        # Automated E2E Postman collection & local environment
-│   └── screenshots/                    # CI, Postman, and dashboard captures
-├── docker-compose.yml                  # Full-stack MySQL 8.4 + Backend + Nginx Frontend
-└── .env.example                        # Environment template
+├── .github/workflows/ci.yml   # Unit, Integration, Frontend + Playwright, Docker
+├── docker-compose.yml         # MySQL + backend + frontend
+├── .env.example
+├── sql/schema.sql
+├── postman/                   # Collection + environment
+├── docs/                      # openapi.yaml, diagrams/, screenshots/
+├── backend/                   # account, auth, common, config, ledger, security, user
+└── frontend/                  # React SPA, nginx.conf, e2e/
 ```
 
----
-
-## Quick Start
-
-### Option 1: Full-Stack Docker Compose (Recommended — One Command)
-
-**Prerequisites:** Docker Desktop (with Docker Compose v2).
-
-1. **Clone the repository and create your local `.env`:**
-   ```bash
-   git clone https://github.com/biswajitsarkar-systems/ledgercore-banking-management-system.git
-   cd ledgercore-banking-management-system
-   cp .env.example .env
-   ```
-   *(On Windows PowerShell: `Copy-Item .env.example .env`)*
-
-2. **Update `.env` secrets** (at minimum set a strong 32+ byte Base64 `JWT_SECRET`, `MYSQL_PASSWORD`, and `APP_BOOTSTRAP_ADMIN_PASSWORD`).
-
-3. **Build and launch all 3 containers (`mysql`, `backend`, `frontend`):**
-   ```bash
-   docker compose up -d --build
-   ```
-
-4. **Verify health and open the app:**
-   * **Web App (Customer & Admin UI):** `http://localhost:5173`
-   * **Backend Health (via Nginx):** `http://localhost:5173/actuator/health`
-   * **Direct Backend API:** `http://localhost:${SERVER_PORT}` *(default `8080`, or `8081` if configured in `.env`)*
-   * Sign in with `APP_BOOTSTRAP_ADMIN_EMAIL` / `APP_BOOTSTRAP_ADMIN_PASSWORD` from `.env`, or register a new `CUSTOMER` account directly in the UI.
-
-5. **Stop the stack (preserves MySQL volume):**
-   ```bash
-   docker compose down
-   ```
+</details>
 
 ---
 
-### Option 2: Local Development Mode (Hot Reload)
+<div align="center">
 
-**Prerequisites:** JDK 21+, Maven 3.9+, Node.js 20+, Docker Desktop (for MySQL 8.4).
+## 👨‍💻 Author
 
-1. **Start MySQL 8.4 only:**
-   ```bash
-   docker compose up -d mysql
-   ```
+**Biswajit Sarkar** · Java Backend Engineer
 
-2. **Start Spring Boot backend (Terminal 1):**
-   ```bash
-   mvn -f backend/pom.xml spring-boot:run
-   ```
+[![GitHub](https://img.shields.io/badge/GitHub-biswajitsarkar--systems-181717?logo=github)](https://github.com/biswajitsarkar-systems)
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-Connect-0A66C2)](https://www.linkedin.com/in/biswajitsarkar-systems)
 
-3. **Configure Vite proxy target if `SERVER_PORT` is not `8080` (e.g., `8081`):**
-   ```powershell
-   Set-Content -Path "frontend\.env.local" -Value "VITE_API_PROXY_TARGET=http://127.0.0.1:8081"
-   ```
+⭐ **If LedgerCore helped you, consider giving it a star!**
 
-4. **Install dependencies and start Vite dev server (Terminal 2):**
-   ```bash
-   npm --prefix frontend install
-   npm --prefix frontend run dev
-   ```
-   Open `http://localhost:5173`.
-
----
-
-## API Overview
-
-Full interactive schema: **[`docs/openapi.yaml`](docs/openapi.yaml)**
-
-| Domain | Method | Endpoint | Access | Idempotency |
-| :--- | :--- | :--- | :--- | :--- |
-| **Health** | `GET` | `/actuator/health` | Public | — |
-| **Auth** | `POST` | `/api/v1/auth/register` | Public | — |
-| **Auth** | `POST` | `/api/v1/auth/login` | Public | — |
-| **Auth** | `POST` | `/api/v1/auth/refresh` | Refresh Cookie | — |
-| **Auth** | `POST` | `/api/v1/auth/logout` | Refresh Cookie | — |
-| **Profile** | `GET` / `PATCH` | `/api/v1/users/me` | Authenticated | — |
-| **Accounts** | `POST` / `GET` | `/api/v1/accounts` | Authenticated | — |
-| **Accounts** | `GET` | `/api/v1/accounts/{accountId}` | Owner / Admin | — |
-| **Accounts** | `POST` | `/api/v1/accounts/{accountId}/close` | Owner / Admin | — |
-| **Ledger** | `POST` | `/api/v1/deposits` | `ADMIN` | Required |
-| **Ledger** | `POST` | `/api/v1/withdrawals` | Owner / Admin | Required |
-| **Ledger** | `POST` | `/api/v1/transfers` | Owner / Admin | Required |
-| **Ledger** | `GET` | `/api/v1/transactions/{transactionId}` | Owner / Admin | — |
-| **Ledger** | `GET` | `/api/v1/accounts/{accountId}/ledger-entries` | Owner / Admin | — |
-| **Admin** | `GET` | `/api/v1/admin/accounts?status=...` | `ADMIN` | — |
-| **Admin** | `POST` | `/api/v1/admin/accounts/{accountId}/freeze` | `ADMIN` | — |
-| **Admin** | `POST` | `/api/v1/admin/accounts/{accountId}/unfreeze` | `ADMIN` | — |
-| **Admin** | `PATCH` | `/api/v1/admin/accounts/{accountId}/daily-limit` | `ADMIN` | — |
-| **Admin** | `POST` | `/api/v1/admin/transactions/{transactionId}/reverse` | `ADMIN` | Required |
-| **Admin** | `GET` | `/api/v1/admin/ledger/reconciliation` | `ADMIN` | — |
-
----
-
-## Verification & Testing
-
-### 1. Backend Unit & MySQL 8.4 Concurrency Suite (Testcontainers)
-
-Ensure Docker Desktop is running, then execute:
-
-```bash
-mvn -f backend/pom.xml test
-```
-
-Verified concurrency & integrity scenarios:
-* Parallel overdraft attack on a single funded account (strict non-negative invariant)
-* Simultaneous opposite-direction transfers (`A -> B` and `B -> A`) without InnoDB deadlocks
-* Concurrent identical `Idempotency-Key` race producing exactly one ledger transaction
-* Parallel outbound debits respecting the daily outbound limit
-* Concurrent admin reversal race enforcing a single compensating transaction (`409 Conflict` for duplicates)
-* Post-stress zero-sum reconciliation report returning `balanced: true` and zero discrepancies
-
-### 2. Frontend Typecheck & Production Build
-
-```bash
-npm --prefix frontend run build
-```
-
-### 3. Automated Postman E2E Suite (25 Assertions)
-
-1. Import [`docs/postman/ledgercore.postman_collection.json`](docs/postman/ledgercore.postman_collection.json) and [`docs/postman/ledgercore.local.postman_environment.json`](docs/postman/ledgercore.local.postman_environment.json) into Postman.
-2. Select the **LedgerCore Local** environment and match `baseUrl`, `adminEmail`, and `adminPassword` to your `.env`.
-3. Run the collection via **Collection Runner** to verify all 25 assertions covering auth, cookie refresh, RBAC `403`, deposits, idempotency replay, transfers, withdrawals, freeze guard, double-reversal `409`, account closure, and zero-sum reconciliation.
-
----
-
-## Screenshots
-
-### CI Build & Test Verification
-![CI Green](docs/screenshots/01-ci-green.png)
-
-### Postman Automated E2E Suite (25/25 Passing)
-![Postman E2E Suite](docs/screenshots/02-postman-e2e.png)
-
-### Customer Banking Workspace
-
-
-### Admin Control Center & Live Reconciliation Audit
-
----
-
-## Author
-
-**Biswajit Sarkar** — Java Backend Engineer  
-GitHub: [@biswajitsarkar-systems](https://github.com/biswajitsarkar-systems) · LinkedIn: [linkedin.com/in/biswajitsarkar-systems](https://www.linkedin.com/in/biswajitsarkar-systems)
+</div>

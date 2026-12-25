@@ -66,14 +66,26 @@ class FirstAdminBootstrapSeederTest {
     }
 
     @Test
+    void failsFastWhenPasswordUsesPlaceholderValue() {
+        BootstrapAdminProperties props = properties(true, "admin@ledgercore.local", "ChangeMeAdmin@123");
+        FirstAdminBootstrapSeeder seeder = new FirstAdminBootstrapSeeder(props, userRepository, passwordEncoder);
+
+        assertThatThrownBy(() -> seeder.run(new DefaultApplicationArguments()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("default or placeholder");
+
+        verifyNoInteractions(userRepository, passwordEncoder);
+    }
+
+    @Test
     void seedsFirstAdminWhenNoEnabledAdminExists() {
-        BootstrapAdminProperties props = properties(true, "  ADMIN@LedgerCore.local ", "ChangeMeAdmin@123");
+        BootstrapAdminProperties props = properties(true, "  ADMIN@LedgerCore.local ", "StrongAdminPass#2026!");
         FirstAdminBootstrapSeeder seeder = new FirstAdminBootstrapSeeder(props, userRepository, passwordEncoder);
 
         when(userRepository.existsByRoleAndEnabledTrue(UserRole.ADMIN)).thenReturn(false);
         when(userRepository.existsByEmailIgnoreCase("admin@ledgercore.local")).thenReturn(false);
         when(userRepository.existsByUsernameIgnoreCase("admin")).thenReturn(false);
-        when(passwordEncoder.encode("ChangeMeAdmin@123")).thenReturn("$2a$12$hashedPassword");
+        when(passwordEncoder.encode("StrongAdminPass#2026!")).thenReturn("$2a$12$hashedPassword");
 
         seeder.run(new DefaultApplicationArguments());
 
@@ -90,7 +102,7 @@ class FirstAdminBootstrapSeederTest {
 
     @Test
     void skipsSeedingWhenEnabledAdminAlreadyExists() {
-        BootstrapAdminProperties props = properties(true, "admin@ledgercore.local", "ChangeMeAdmin@123");
+        BootstrapAdminProperties props = properties(true, "admin@ledgercore.local", "StrongAdminPass#2026!");
         FirstAdminBootstrapSeeder seeder = new FirstAdminBootstrapSeeder(props, userRepository, passwordEncoder);
 
         when(userRepository.existsByRoleAndEnabledTrue(UserRole.ADMIN)).thenReturn(true);

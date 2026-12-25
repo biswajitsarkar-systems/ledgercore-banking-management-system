@@ -8,6 +8,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
@@ -35,6 +37,12 @@ public class JwtService {
     private static final String CLAIM_USERNAME = "username";
     private static final String CLAIM_EMAIL = "email";
     private static final String CLAIM_ROLE = "role";
+    private static final List<String> FORBIDDEN_SECRET_PATTERNS = List.of(
+            "replace_with",
+            "change_me",
+            "changeme",
+            "your_secret",
+            "default_secret");
 
     private final JwtProperties properties;
     private final Clock clock;
@@ -127,6 +135,11 @@ public class JwtService {
         }
 
         String trimmed = rawSecret.trim();
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        if (FORBIDDEN_SECRET_PATTERNS.stream().anyMatch(lower::contains)) {
+            throw new IllegalStateException(
+                    "JWT_SECRET must not use a default or placeholder value.");
+        }
         byte[] keyBytes;
         try {
             byte[] decoded = Base64.getDecoder().decode(trimmed);

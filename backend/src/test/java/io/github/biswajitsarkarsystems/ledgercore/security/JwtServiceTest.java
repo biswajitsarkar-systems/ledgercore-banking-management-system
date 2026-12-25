@@ -78,6 +78,14 @@ class JwtServiceTest {
                 .hasMessageContaining("JWT_SECRET");
     }
 
+    @Test
+    void failsFastWhenSecretUsesPlaceholderValue() {
+        assertThatThrownBy(() -> new JwtService(properties(
+                "replace_with_a_strong_base64_encoded_secret_at_least_32_bytes_long", 900, "ledgercore")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("default or placeholder");
+    }
+
     private JwtProperties properties(String secret, long accessExpSeconds, String issuer) {
         JwtProperties props = new JwtProperties();
         props.setSecret(secret);

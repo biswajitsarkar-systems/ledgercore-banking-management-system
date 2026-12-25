@@ -5,6 +5,7 @@ import io.github.biswajitsarkarsystems.ledgercore.user.domain.User;
 import io.github.biswajitsarkarsystems.ledgercore.user.domain.UserRole;
 import io.github.biswajitsarkarsystems.ledgercore.user.repository.UserRepository;
 import java.util.Locale;
+import java.util.List;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,6 +23,11 @@ public class FirstAdminBootstrapSeeder implements ApplicationRunner {
     private static final String DEFAULT_ADMIN_USERNAME = "admin";
     private static final String DEFAULT_ADMIN_FULL_NAME = "LedgerCore Administrator";
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+    private static final List<String> FORBIDDEN_PASSWORD_PATTERNS = List.of(
+            "changeme",
+            "change_me",
+            "replace_with",
+            "password123");
 
     private final BootstrapAdminProperties properties;
     private final UserRepository userRepository;
@@ -95,6 +101,11 @@ public class FirstAdminBootstrapSeeder implements ApplicationRunner {
         if (rawPassword.length() < MIN_PASSWORD_LENGTH) {
             throw new IllegalStateException(
                     "APP_BOOTSTRAP_ADMIN_PASSWORD must be at least " + MIN_PASSWORD_LENGTH + " characters long.");
+        }
+        String lower = rawPassword.toLowerCase(Locale.ROOT);
+        if (FORBIDDEN_PASSWORD_PATTERNS.stream().anyMatch(lower::contains)) {
+            throw new IllegalStateException(
+                    "APP_BOOTSTRAP_ADMIN_PASSWORD must not use a default or placeholder value.");
         }
         return rawPassword;
     }

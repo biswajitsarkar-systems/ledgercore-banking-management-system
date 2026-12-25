@@ -95,6 +95,9 @@ jobs:
     name: Docker Compose Config & Multi-Stage Image Build
     runs-on: ubuntu-latest
     needs: [backend, frontend]
+    env:
+      JWT_SECRET: ci_validation_only_jwt_secret_key_at_least_32_bytes_long
+      APP_BOOTSTRAP_ADMIN_PASSWORD: CiValidationAdminPass@2026
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

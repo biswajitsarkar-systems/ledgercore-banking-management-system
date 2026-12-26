@@ -152,7 +152,7 @@ More diagrams (ER, UML): [`docs/diagrams/`](docs/diagrams/)
 | 🖥️ Token refresh & proxy | `frontend/src/api/axiosClient.ts`, `frontend/src/context/AuthContext.tsx`, `frontend/nginx.conf` |
 | 🧪 Frontend tests | `frontend/src/**/*.test.ts`, `frontend/e2e/banking-flow.spec.ts` |
 | 📘 API spec & diagrams | `docs/openapi.yaml`, `docs/diagrams/` |
-| 📄 Project report | [`docs/LedgerCore-Project-Report.pdf`](docs/LedgerCore-Project-Report.pdf)|       |
+| 📄 Project report | [`docs/LedgerCore-Project-Report.pdf`](docs/LedgerCore-Project-Report.pdf)|
 | 📊 Presentation deck| [`docs/LedgerCore-Presentation.pptx`](docs/LedgerCore-Presentation.pptx)|
 | 📮 Postman suite | `postman/` |
 | 🔄 CI pipeline | `.github/workflows/ci.yml` |

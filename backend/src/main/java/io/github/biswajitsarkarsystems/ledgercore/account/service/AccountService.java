@@ -109,6 +109,10 @@ public class AccountService {
             throw new ResourceNotFoundException("Account not found.");
         }
 
+        if (principal.role() != UserRole.ADMIN && account.getStatus() != AccountStatus.ACTIVE) {
+            throw new BusinessRuleException("Only an ACTIVE account can be closed.");
+        }
+
         try {
             account.close();
         } catch (IllegalStateException ex) {

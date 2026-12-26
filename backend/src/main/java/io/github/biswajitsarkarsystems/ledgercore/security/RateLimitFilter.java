@@ -23,6 +23,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.UriUtils;
 
 public class RateLimitFilter extends OncePerRequestFilter {
 
@@ -61,7 +62,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return;
         }
 
-        String path = request.getRequestURI();
+        String path = resolveRequestPath(request);
         Bucket bucket = resolveBucket(request, path);
         if (bucket == null) {
             filterChain.doFilter(request, response);
@@ -77,6 +78,23 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
         long retryAfterSeconds = Math.max(1L, (long) Math.ceil(probe.getNanosToWaitForRefill() / 1_000_000_000.0));
         writeTooManyRequests(request, response, retryAfterSeconds);
+    }
+
+    private String resolveRequestPath(HttpServletRequest request) {
+        String servletPath = request.getServletPath();
+        String pathInfo = request.getPathInfo();
+        if (servletPath != null && !servletPath.isEmpty()) {
+            return pathInfo != null ? servletPath + pathInfo : servletPath;
+        }
+        String uri = request.getRequestURI();
+        if (uri == null) {
+            return "";
+        }
+        try {
+            return UriUtils.decode(uri, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException ex) {
+            return uri;
+        }
     }
 
     private Bucket resolveBucket(HttpServletRequest request, String path) {

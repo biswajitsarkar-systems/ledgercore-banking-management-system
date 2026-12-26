@@ -65,6 +65,8 @@ services:
       APP_RATE_LIMIT_TRANSFER_CAPACITY: ${APP_RATE_LIMIT_TRANSFER_CAPACITY:-30}
       APP_RATE_LIMIT_TRANSFER_REFILL_SECONDS: ${APP_RATE_LIMIT_TRANSFER_REFILL_SECONDS:-60}
 
+    ports:
+      - "127.0.0.1:${SERVER_PORT:-8081}:8080"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/actuator/health"]
       interval: 10s

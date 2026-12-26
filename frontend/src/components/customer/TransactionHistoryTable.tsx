@@ -43,6 +43,8 @@ export function TransactionHistoryTable({
     const [accountFilter, setAccountFilter] = useState<string>("");
     const [minAmount, setMinAmount] = useState("");
     const [maxAmount, setMaxAmount] = useState("");
+    const [fromDate, setFromDate] = useState("");
+    const [toDate, setToDate] = useState("");
     const [sortBy, setSortBy] = useState<"createdAt" | "referenceId">("createdAt");
     const [sortDir, setSortDir] = useState<"desc" | "asc">("desc");
     const [page, setPage] = useState(0);
@@ -66,6 +68,8 @@ export function TransactionHistoryTable({
             q: debouncedQuery || undefined,
             type: typeFilter || undefined,
             accountId: accountFilter ? Number(accountFilter) : undefined,
+            from: fromDate ? new Date(`${fromDate}T00:00:00+05:30`).toISOString() : undefined,
+            to: toDate ? new Date(`${toDate}T23:59:59.999+05:30`).toISOString() : undefined,
             minAmount: minAmount.trim() || undefined,
             maxAmount: maxAmount.trim() || undefined,
             page,
@@ -73,7 +77,7 @@ export function TransactionHistoryTable({
             sortBy,
             sortDir,
         }),
-        [debouncedQuery, typeFilter, accountFilter, minAmount, maxAmount, page, size, sortBy, sortDir]
+        [debouncedQuery, typeFilter, accountFilter, fromDate, toDate, minAmount, maxAmount, page, size, sortBy, sortDir]
     );
 
     const { data, isLoading, isFetching, error, refetch } = useQuery({
@@ -176,6 +180,8 @@ export function TransactionHistoryTable({
         setAccountFilter("");
         setMinAmount("");
         setMaxAmount("");
+        setFromDate("");
+        setToDate("");
         setSortBy("createdAt");
         setSortDir("desc");
         setPage(0);
@@ -281,6 +287,41 @@ export function TransactionHistoryTable({
                         >
                             <RotateCcw className="h-3.5 w-3.5" />
                         </Button>
+                    </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 pt-2">
+                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <label htmlFor="tx-from-date" className="whitespace-nowrap">
+                            From (IST):
+                        </label>
+                        <Input
+                            id="tx-from-date"
+                            type="date"
+                            aria-label="Filter from date"
+                            className="h-8 w-auto text-xs"
+                            value={fromDate}
+                            onChange={(e) => {
+                                setFromDate(e.target.value);
+                                setPage(0);
+                            }}
+                        />
+                    </div>
+                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <label htmlFor="tx-to-date" className="whitespace-nowrap">
+                            To (IST):
+                        </label>
+                        <Input
+                            id="tx-to-date"
+                            type="date"
+                            aria-label="Filter to date"
+                            className="h-8 w-auto text-xs"
+                            value={toDate}
+                            onChange={(e) => {
+                                setToDate(e.target.value);
+                                setPage(0);
+                            }}
+                        />
                     </div>
                 </div>
 

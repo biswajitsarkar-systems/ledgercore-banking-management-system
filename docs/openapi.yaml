@@ -477,6 +477,154 @@ components:
           items:
             $ref: "#/components/schemas/AccountDiscrepancyResponse"
 
+    UpdateAccountStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ACTIVE, FROZEN, CLOSED]
+    PagedTransactionsResponse:
+      type: object
+      required: [content, page, size, totalElements, totalPages, last]
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/TransactionResponse"
+        page:
+          type: integer
+        size:
+          type: integer
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+        last:
+          type: boolean
+    AccountDailyLimitSummary:
+      type: object
+      required:
+        - accountId
+        - accountNumber
+        - type
+        - status
+        - balance
+        - dailyLimit
+        - dailyLimitUsed
+        - dailyLimitRemaining
+        - utilizationPercent
+      properties:
+        accountId:
+          type: integer
+          format: int64
+        accountNumber:
+          type: string
+        type:
+          $ref: "#/components/schemas/AccountType"
+        status:
+          type: string
+          enum: [ACTIVE, FROZEN, CLOSED]
+        balance:
+          type: string
+          example: "18749.5000"
+        dailyLimit:
+          type: string
+          example: "50000.0000"
+        dailyLimitUsed:
+          type: string
+          example: "6250.5000"
+        dailyLimitRemaining:
+          type: string
+          example: "43749.5000"
+        utilizationPercent:
+          type: number
+          format: double
+    CashflowPoint:
+      type: object
+      required: [date, inflow, outflow, net]
+      properties:
+        date:
+          type: string
+          example: "2026-12-25"
+        inflow:
+          type: string
+          example: "30250.5000"
+        outflow:
+          type: string
+          example: "6250.5000"
+        net:
+          type: string
+          example: "24000.0000"
+    DashboardStatsResponse:
+      type: object
+      required:
+        - currency
+        - businessTimezone
+        - businessDate
+        - computedAt
+        - totalAccounts
+        - activeAccounts
+        - frozenAccounts
+        - closedAccounts
+        - totalBalance
+        - totalDailyLimit
+        - totalDailyLimitUsed
+        - totalDailyLimitRemaining
+        - dailyLimitUtilizationPercent
+        - periodInflow
+        - periodOutflow
+        - periodNetCashflow
+        - accounts
+        - cashflowSeries
+      properties:
+        currency:
+          type: string
+          example: INR
+        businessTimezone:
+          type: string
+          example: Asia/Kolkata
+        businessDate:
+          type: string
+          example: "2026-12-25"
+        computedAt:
+          type: string
+          format: date-time
+        totalAccounts:
+          type: integer
+        activeAccounts:
+          type: integer
+        frozenAccounts:
+          type: integer
+        closedAccounts:
+          type: integer
+        totalBalance:
+          type: string
+        totalDailyLimit:
+          type: string
+        totalDailyLimitUsed:
+          type: string
+        totalDailyLimitRemaining:
+          type: string
+        dailyLimitUtilizationPercent:
+          type: number
+          format: double
+        periodInflow:
+          type: string
+        periodOutflow:
+          type: string
+        periodNetCashflow:
+          type: string
+        accounts:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccountDailyLimitSummary"
+        cashflowSeries:
+          type: array
+          items:
+            $ref: "#/components/schemas/CashflowPoint"
+
 paths:
   /actuator/health:
     get:
@@ -1004,3 +1152,128 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ReconciliationReportResponse"
+
+  /api/v1/accounts/{accountId}/status:
+    patch:
+      tags: [Accounts]
+      summary: Update account status (CUSTOMER can close own ACTIVE zero-balance account; ADMIN can freeze/unfreeze/close)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAccountStatusRequest"
+      responses:
+        "200":
+          description: Updated account status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountResponse"
+        "403":
+          description: Forbidden
+        "422":
+          description: Invalid account state transition or non-zero balance
+  /api/v1/transactions:
+    get:
+      tags: [Ledger]
+      summary: Search and filter paginated double-entry transactions
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: type
+          in: query
+          schema:
+            $ref: "#/components/schemas/TransactionType"
+        - name: accountId
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: minAmount
+          in: query
+          schema:
+            type: string
+        - name: maxAmount
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 0
+        - name: size
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+            default: createdAt
+        - name: sortDir
+          in: query
+          schema:
+            type: string
+            default: desc
+      responses:
+        "200":
+          description: Paginated transaction search results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PagedTransactionsResponse"
+  /api/v1/dashboard/stats:
+    get:
+      tags: [Dashboard]
+      summary: Retrieve portfolio balances, IST daily limit utilization, and cashflow telemetry
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: accountId
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: days
+          in: query
+          schema:
+            type: integer
+            default: 7
+        - name: allAccounts
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Dashboard telemetry summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardStatsResponse"

@@ -9,7 +9,7 @@ import {
     Trash2,
     Wallet,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ledgerApi, parseApiError } from "@/api/axiosClient";
 import { DailyLimitGauge } from "@/components/customer/DailyLimitGauge";
 import { LedgerDrawer } from "@/components/customer/LedgerDrawer";
@@ -24,6 +24,7 @@ import type { AccountDto, TransactionDto } from "@/types/ledger";
 export function CustomerWorkspace() {
     const queryClient = useQueryClient();
     const [selectedAccountId, setSelectedAccountId] = useState<number | null>(null);
+    const hasAutoSelectedRef = useRef(false);
     const [inspectedTx, setInspectedTx] = useState<TransactionDto | null>(null);
     const [showOpenForm, setShowOpenForm] = useState(false);
     const [newAccountType, setNewAccountType] = useState<"CHECKING" | "SAVINGS">("SAVINGS");
@@ -47,11 +48,15 @@ export function CustomerWorkspace() {
             setSelectedAccountId(null);
             return;
         }
-        if (selectedAccountId !== null && accounts.some((a) => a.id === selectedAccountId)) {
+        if (selectedAccountId !== null && !accounts.some((a) => a.id === selectedAccountId)) {
+            setSelectedAccountId(null);
             return;
         }
-        const firstActive = accounts.find((a) => a.status === "ACTIVE") ?? accounts[0];
-        setSelectedAccountId(firstActive.id);
+        if (!hasAutoSelectedRef.current) {
+            hasAutoSelectedRef.current = true;
+            const firstActive = accounts.find((a) => a.status === "ACTIVE") ?? accounts[0];
+            setSelectedAccountId(firstActive.id);
+        }
     }, [accounts, selectedAccountId]);
 
     const invalidateBankingQueries = async () => {

@@ -9,7 +9,7 @@ import {
     Loader2,
     Repeat,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { ledgerApi, parseApiError } from "@/api/axiosClient";
@@ -77,7 +77,10 @@ export function MoneyMovementForm({
     onSuccess,
     onInspectTransaction,
 }: MoneyMovementFormProps) {
-    const activeAccounts = accounts.filter((acc) => acc.status === "ACTIVE");
+    const activeAccounts = useMemo(
+        () => accounts.filter((acc) => acc.status === "ACTIVE"),
+        [accounts]
+    );
     const keyManagerRef = useRef(new StableIdempotencyKeyManager());
     const [lastCall, setLastCall] = useState<LastSubmittedCall | null>(null);
     const [lastTx, setLastTx] = useState<TransactionDto | null>(null);
@@ -105,15 +108,23 @@ export function MoneyMovementForm({
     const currentSourceId = form.watch("sourceAccountId");
 
     useEffect(() => {
-        if (
-            selectedAccountId !== null &&
-            activeAccounts.some((acc) => acc.id === selectedAccountId)
-        ) {
+        if (selectedAccountId !== null) {
             form.setValue("sourceAccountId", String(selectedAccountId));
-        } else if (!currentSourceId && activeAccounts.length > 0) {
+        }
+    }, [selectedAccountId, form]);
+
+    useEffect(() => {
+        if (activeAccounts.length === 0) {
+            if (currentSourceId !== "") {
+                form.setValue("sourceAccountId", "");
+            }
+            return;
+        }
+        const isValid = activeAccounts.some((acc) => String(acc.id) === currentSourceId);
+        if (!isValid) {
             form.setValue("sourceAccountId", String(activeAccounts[0].id));
         }
-    }, [selectedAccountId, activeAccounts, currentSourceId, form]);
+    }, [activeAccounts, currentSourceId, form]);
 
     useEffect(() => {
         if (retryCountdown <= 0) {

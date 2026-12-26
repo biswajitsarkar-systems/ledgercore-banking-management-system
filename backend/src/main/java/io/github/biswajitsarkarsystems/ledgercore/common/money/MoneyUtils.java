@@ -29,6 +29,14 @@ public final class MoneyUtils {
         return parsed.setScale(SCALE, RoundingMode.UNNECESSARY);
     }
 
+    public static BigDecimal parseStrictNonNegative(String rawAmount) {
+        if (rawAmount == null || !STRICT_DECIMAL_19_4_PATTERN.matcher(rawAmount).matches()) {
+            throw new IllegalArgumentException(
+                    "Amount must be a non-negative decimal string with up to 15 integer digits and 4 decimal places");
+        }
+        return new BigDecimal(rawAmount).setScale(SCALE, RoundingMode.UNNECESSARY);
+    }
+
     public static BigDecimal normalize(BigDecimal amount) {
         if (amount == null) {
             throw new IllegalArgumentException("Amount must not be null");

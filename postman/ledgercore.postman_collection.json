@@ -207,7 +207,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"type\": \"CHECKING\",\n  \"dailyLimit\": 50000\n}"
+              "raw": "{\n  \"type\": \"CHECKING\"\n}"
             },
             "url": "{{baseUrl}}/api/v1/accounts"
           }
@@ -238,7 +238,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"type\": \"SAVINGS\",\n  \"dailyLimit\": 25000\n}"
+              "raw": "{\n  \"type\": \"SAVINGS\"\n}"
             },
             "url": "{{baseUrl}}/api/v1/accounts"
           }
@@ -267,7 +267,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"accountId\": {{accountAId}},\n  \"amount\": 1000.00,\n  \"description\": \"Unauthorized attempt\"\n}"
+              "raw": "{\n  \"accountId\": {{accountAId}},\n  \"amount\": \"1000.00\",\n  \"description\": \"Unauthorized attempt\"\n}"
             },
             "url": "{{baseUrl}}/api/v1/deposits"
           }
@@ -309,7 +309,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"accountId\": {{accountAId}},\n  \"amount\": 5000.00,\n  \"description\": \"Postman initial funding\"\n}"
+              "raw": "{\n  \"accountId\": {{accountAId}},\n  \"amount\": \"5000.00\",\n  \"description\": \"Postman initial funding\"\n}"
             },
             "url": "{{baseUrl}}/api/v1/deposits"
           }
@@ -340,7 +340,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"accountId\": {{accountAId}},\n  \"amount\": 5000.00,\n  \"description\": \"Postman initial funding\"\n}"
+              "raw": "{\n  \"accountId\": {{accountAId}},\n  \"amount\": \"5000.00\",\n  \"description\": \"Postman initial funding\"\n}"
             },
             "url": "{{baseUrl}}/api/v1/deposits"
           }
@@ -373,7 +373,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"sourceAccountId\": {{accountAId}},\n  \"destinationAccountId\": {{accountBId}},\n  \"amount\": 1250.50,\n  \"description\": \"Savings allocation\"\n}"
+              "raw": "{\n  \"sourceAccountId\": {{accountAId}},\n  \"destinationAccountId\": {{accountBId}},\n  \"amount\": \"1250.50\",\n  \"description\": \"Savings allocation\"\n}"
             },
             "url": "{{baseUrl}}/api/v1/transfers"
           }
@@ -403,7 +403,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"accountId\": {{accountAId}},\n  \"amount\": 500.00,\n  \"description\": \"ATM withdrawal\"\n}"
+              "raw": "{\n  \"accountId\": {{accountAId}},\n  \"amount\": \"500.00\",\n  \"description\": \"ATM withdrawal\"\n}"
             },
             "url": "{{baseUrl}}/api/v1/withdrawals"
           }
@@ -505,7 +505,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"dailyLimit\": 75000\n}"
+              "raw": "{\n  \"dailyLimit\": \"75000.0000\"\n}"
             },
             "url": "{{baseUrl}}/api/v1/admin/accounts/{{accountAId}}/daily-limit"
           }
@@ -556,7 +556,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"sourceAccountId\": {{accountAId}},\n  \"destinationAccountId\": {{accountBId}},\n  \"amount\": 100.00,\n  \"description\": \"Should be blocked\"\n}"
+              "raw": "{\n  \"sourceAccountId\": {{accountAId}},\n  \"destinationAccountId\": {{accountBId}},\n  \"amount\": \"100.00\",\n  \"description\": \"Should be blocked\"\n}"
             },
             "url": "{{baseUrl}}/api/v1/transfers"
           }

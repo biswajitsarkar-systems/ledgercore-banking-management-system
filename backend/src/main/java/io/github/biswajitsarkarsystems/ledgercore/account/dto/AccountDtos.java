@@ -9,6 +9,8 @@ import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 import java.time.Instant;
+import io.github.biswajitsarkarsystems.ledgercore.common.money.StrictStringMoneyDeserializer;
+import tools.jackson.databind.annotation.JsonDeserialize;
 
 public final class AccountDtos {
 
@@ -24,6 +26,7 @@ public final class AccountDtos {
             @NotNull(message = "Daily limit is required")
             @DecimalMin(value = "0.0000", message = "Daily limit must be non-negative")
             @Digits(integer = 15, fraction = 4, message = "Daily limit supports up to 15 integer digits and 4 decimals")
+            @JsonDeserialize(using = StrictStringMoneyDeserializer.class)
             BigDecimal dailyLimit) {
     }
 

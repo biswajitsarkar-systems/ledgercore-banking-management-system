@@ -12,6 +12,10 @@ import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import io.github.biswajitsarkarsystems.ledgercore.account.dto.AccountDtos.UpdateDailyLimitRequest;
+import io.github.biswajitsarkarsystems.ledgercore.ledger.dto.LedgerDtos.TransferRequest;
+import tools.jackson.core.JacksonException;
 
 class MoneyJsonSerializationTest {
 
@@ -53,5 +57,31 @@ class MoneyJsonSerializationTest {
 
         LedgerEntryResponse deserialized = objectMapper.readValue(json, LedgerEntryResponse.class);
         assertThat(deserialized.amount()).isEqualByComparingTo("999999999999999.1234");
+    }
+
+    @Test
+    void transferRequestAcceptsStringAmountAndRejectsJsonNumber() {
+        TransferRequest valid = objectMapper.readValue(
+                "{\"sourceAccountId\":1,\"destinationAccountId\":2,\"amount\":\"100.5000\"}",
+                TransferRequest.class);
+        assertThat(valid.amount()).isEqualByComparingTo("100.5000");
+
+        assertThatThrownBy(() -> objectMapper.readValue(
+                "{\"sourceAccountId\":1,\"destinationAccountId\":2,\"amount\":100.50}",
+                TransferRequest.class))
+                .isInstanceOf(JacksonException.class);
+    }
+
+    @Test
+    void updateDailyLimitRequestAllowsZeroStringAndRejectsJsonNumber() {
+        UpdateDailyLimitRequest zero = objectMapper.readValue(
+                "{\"dailyLimit\":\"0.0000\"}",
+                UpdateDailyLimitRequest.class);
+        assertThat(zero.dailyLimit()).isEqualByComparingTo("0.0000");
+
+        assertThatThrownBy(() -> objectMapper.readValue(
+                "{\"dailyLimit\":50000}",
+                UpdateDailyLimitRequest.class))
+                .isInstanceOf(JacksonException.class);
     }
 }

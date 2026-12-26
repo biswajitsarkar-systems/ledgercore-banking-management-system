@@ -15,6 +15,8 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.data.domain.Page;
+import io.github.biswajitsarkarsystems.ledgercore.common.money.StrictStringMoneyDeserializer;
+import tools.jackson.databind.annotation.JsonDeserialize;
 
 public final class LedgerDtos {
 
@@ -28,6 +30,7 @@ public final class LedgerDtos {
             @NotNull(message = "Amount is required")
             @DecimalMin(value = "0.0001", message = "Amount must be greater than 0.0000 INR")
             @Digits(integer = 15, fraction = 4, message = "Amount supports up to 15 integer digits and 4 decimals")
+            @JsonDeserialize(using = StrictStringMoneyDeserializer.class)
             BigDecimal amount,
 
             @Size(max = 255, message = "Description must be at most 255 characters")
@@ -41,6 +44,7 @@ public final class LedgerDtos {
             @NotNull(message = "Amount is required")
             @DecimalMin(value = "0.0001", message = "Amount must be greater than 0.0000 INR")
             @Digits(integer = 15, fraction = 4, message = "Amount supports up to 15 integer digits and 4 decimals")
+            @JsonDeserialize(using = StrictStringMoneyDeserializer.class)
             BigDecimal amount,
 
             @Size(max = 255, message = "Description must be at most 255 characters")
@@ -57,6 +61,7 @@ public final class LedgerDtos {
             @NotNull(message = "Amount is required")
             @DecimalMin(value = "0.0001", message = "Amount must be greater than 0.0000 INR")
             @Digits(integer = 15, fraction = 4, message = "Amount supports up to 15 integer digits and 4 decimals")
+            @JsonDeserialize(using = StrictStringMoneyDeserializer.class)
             BigDecimal amount,
 
             @Size(max = 255, message = "Description must be at most 255 characters")
